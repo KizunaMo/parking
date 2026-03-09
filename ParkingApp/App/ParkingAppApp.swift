@@ -6,6 +6,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import SwiftUI
+import AMOKit
 
 @main
 struct ParkingAppApp: App {
