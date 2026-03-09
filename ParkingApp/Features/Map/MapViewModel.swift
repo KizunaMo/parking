@@ -130,13 +130,33 @@ final class MapViewModel: BaseViewModel {
                 )
             }
             showSearchResults = !searchResults.isEmpty
+            if searchResults.isEmpty {
+                // 搜尋到結果但全部被過濾掉，或真的沒有結果
+                // 加一個「找不到」的佔位結果讓使用者知道
+                searchResults = [MapSearchResult(
+                    name: "找不到「\(trimmed)」的結果",
+                    address: "請嘗試其他關鍵字",
+                    coordinate: CLLocationCoordinate2D()
+                )]
+                showSearchResults = true
+            }
         } catch {
-            searchResults = []
-            showSearchResults = false
+            print("MKLocalSearch error: \(error)")
+            searchResults = [MapSearchResult(
+                name: "搜尋失敗",
+                address: error.localizedDescription,
+                coordinate: CLLocationCoordinate2D()
+            )]
+            showSearchResults = true
         }
     }
 
     func selectResult(_ result: MapSearchResult) {
+        // 忽略佔位的「找不到」結果（座標是 0,0）
+        guard result.coordinate.latitude != 0 else {
+            dismissSearch()
+            return
+        }
         cameraPosition = .region(MKCoordinateRegion(
             center: result.coordinate,
             span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
