@@ -1,64 +1,115 @@
 // MapViewModel.swift
 // ─────────────────────────────────────────────────────────────
-// ARCHITECTURE LESSON:
-// The ViewModel is the "brain" of a screen. It holds all the
-// state the View needs to render, and all the functions the
-// View calls when the user does something.
+// 這個 ViewModel 負責地圖畫面的所有邏輯：
+//   - 地圖鏡頭位置
+//   - 定位使用者
+//   - 地址搜尋（用 MKLocalSearch — Apple Maps 的搜尋引擎）
+//   - 自訂圖釘（長按地圖新增）
+//   - 地圖樣式切換（平面 / 衛星 / 3D）
 //
-// Rule: The View NEVER fetches data or makes decisions.
-//       The ViewModel NEVER builds UI (no SwiftUI code here).
-//
-// This separation makes both sides easy to test and change.
+// SWIFT 教學：ViewModel 的規則
+//   ✅ 可以有 state（@Observable 屬性）
+//   ✅ 可以呼叫 Service 取得資料
+//   ✅ 可以做計算和邏輯
+//   ❌ 不能有 SwiftUI View 的程式碼
+//   ❌ 不能直接操作 UI
 // ─────────────────────────────────────────────────────────────
 
 import AMOKit
 import CoreLocation
 import MapKit
-import SwiftUI // needed for MapCameraPosition which bridges MapKit + SwiftUI
+import SwiftUI
+
+// MARK: - Map Style Option
+// SWIFT 教學：用 enum 來表示有限的選項。
+// 這比用 String 更安全 — 不可能打錯字。
+
+enum MapStyleOption: String, CaseIterable, Identifiable {
+    case standard   = "Standard"
+    case hybrid     = "Hybrid"      // 衛星 + 道路名稱
+    case imagery    = "Satellite"   // 純衛星
+
+    var id: String { rawValue }
+
+    // 對應到 MapKit 的 MapStyle
+    var mapStyle: MapStyle {
+        switch self {
+        case .standard: return .standard
+        case .hybrid:   return .hybrid
+        case .imagery:  return .imagery(elevation: .realistic) // 真實3D地形
+        }
+    }
+
+    // SF Symbol 圖示
+    var icon: String {
+        switch self {
+        case .standard: return "map"
+        case .hybrid:   return "map.fill"
+        case .imagery:  return "globe.asia.australia.fill"
+        }
+    }
+}
+
+// MARK: - Search Result
+// 搜尋結果的資料模型。
+// 把 MKMapItem 包裝成自己的型別，讓 View 不需要知道 MapKit 的細節。
+
+struct SearchResult: Identifiable {
+    let id = UUID()
+    let name: String
+    let address: String
+    let coordinate: CLLocationCoordinate2D
+    let mapItem: MKMapItem  // 保留原始資料，用來開啟 Apple Maps 導航
+}
 
 // MARK: - MapViewModel
 
 @MainActor
 final class MapViewModel: BaseViewModel {
 
-    // ─────────────────────────────────────────────────────────
-    // SWIFT LESSON: @Observable (from Observation framework)
-    // means SwiftUI automatically watches WHICH properties a
-    // view reads, and only re-renders that view when those
-    // specific properties change. Much more efficient than the
-    // old @Published/@ObservedObject pattern.
-    // ─────────────────────────────────────────────────────────
+    // MARK: - 地圖狀態
 
-    // MARK: - Map Camera
-    // SWIFT LESSON: MapCameraPosition is the iOS 17+ way to
-    // control where the map is looking. It replaces the old
-    // MKCoordinateRegion binding approach.
-    // .automatic lets the map decide its own position initially.
-    var cameraPosition: MapCameraPosition = .automatic
+    // MapCameraPosition 控制地圖鏡頭看哪裡
+    // .userLocation(followsHeading: false, fallback: ..) 表示跟隨使用者位置
+    var cameraPosition: MapCameraPosition = .region(MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 25.0478, longitude: 121.5170), // 台北車站
+        span:   MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
+    ))
 
-    // MARK: - Parking Data
-    private(set) var spots: [ParkingSpot] = []
-    var selectedSpot: ParkingSpot?
+    // 地圖樣式（平面 / 衛星 / 3D）
+    var selectedStyle: MapStyleOption = .standard
 
-    // MARK: - Custom Pins
+    // 是否顯示 3D 建築物（pitch > 0）
+    // 透過 MapPitchToggle 按鈕控制
+    var is3DEnabled = false
+
+    // MARK: - 定位狀態
+
+    var locationAuthStatus: CLAuthorizationStatus = .notDetermined
+
+    // MARK: - 搜尋狀態
+
+    var searchQuery = ""
+    var searchResults: [SearchResult] = []
+    var isSearching = false
+    var showSearchResults = false
+
+    // MARK: - 自訂圖釘
+
     private(set) var customPins: [CustomPin] = []
     var editingPin: CustomPin?
-
-    // Controls showing the "Add Pin" sheet
     var pendingPinCoordinate: CLLocationCoordinate2D?
     var isAddingPin = false
 
-    // MARK: - Search
-    var searchQuery = ""
+    // MARK: - 停車場（之後會擴充）
 
-    // MARK: - Private state
+    private(set) var spots: [ParkingSpot] = []
+    var selectedSpot: ParkingSpot?
+
+    // MARK: - 私有
+
     private var hasCenteredOnUser = false
-    private let pinsStorageKey = "custom_pins_v1"
-
-    // MARK: - Dependencies
-    // SWIFT LESSON: We inject dependencies through init parameters.
-    // Default values mean callers don't need to pass anything,
-    // but tests can inject mock versions easily.
+    private let pinsKey = "custom_pins_v1"
     private let parkingService: ParkingServiceProtocol
     private let locationService: LocationService
 
@@ -74,149 +125,173 @@ final class MapViewModel: BaseViewModel {
         loadCustomPins()
     }
 
-    // MARK: - Lifecycle
+    // MARK: - 啟動
 
-    /// Call this when the map screen appears.
     func onAppear() async {
         locationService.startUpdating()
-        await loadNearbySpots()
-        // Give GPS a moment to get a fix, then auto-center once.
+        locationAuthStatus = locationService.authorizationStatus
+
+        // 等 GPS 拿到位置後，自動移動地圖
         try? await Task.sleep(for: .seconds(1))
-        autoCenterIfNeeded()
+        autoCenterOnUserIfNeeded()
+
+        // 載入附近停車場
+        await loadNearbySpots()
     }
 
-    // MARK: - Location Actions
+    // MARK: - 定位功能
 
-    /// Move the camera to the user's current GPS position.
-    /// Called by the "My Location" button.
+    /// 將地圖鏡頭移到使用者目前的 GPS 位置。
+    /// 按下左側「定位」按鈕時呼叫。
     func centerOnUser() {
-        guard let coord = locationService.userLocation else { return }
+        guard let coord = locationService.userLocation else {
+            // 還沒拿到位置 — 請求一次
+            locationService.requestOnce()
+            return
+        }
+        cameraPosition = .region(MKCoordinateRegion(
+            center: coord,
+            span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+        ))
+    }
+
+    /// 第一次拿到 GPS 位置時自動移動，之後不再自動移動。
+    func autoCenterOnUserIfNeeded() {
+        guard !hasCenteredOnUser,
+              let coord = locationService.userLocation else { return }
+        hasCenteredOnUser = true
         cameraPosition = .region(MKCoordinateRegion(
             center: coord,
             span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
         ))
     }
 
-    /// Called once after the first GPS fix arrives.
-    /// The `hasCenteredOnUser` flag prevents this running repeatedly.
-    private func autoCenterIfNeeded() {
-        guard !hasCenteredOnUser,
-              let coord = locationService.userLocation else { return }
-        hasCenteredOnUser = true
-        cameraPosition = .region(MKCoordinateRegion(
-            center: coord,
-            span: MKCoordinateSpan(latitudeDelta: 0.04, longitudeDelta: 0.04)
-        ))
-    }
-
-    /// The user's current GPS coordinate (used to show blue dot context).
     var userLocation: CLLocationCoordinate2D? {
         locationService.userLocation
     }
 
-    // MARK: - Parking Spot Actions
+    // MARK: - 地圖樣式
+
+    func setStyle(_ style: MapStyleOption) {
+        selectedStyle = style
+    }
+
+    // MARK: - 地址搜尋
+
+    /// 用 MKLocalSearch 搜尋任意地址或地點名稱。
+    /// 這就是 Apple Maps app 內部用的同一套搜尋引擎，完全免費。
+    ///
+    /// SWIFT 教學：async/await
+    ///   async  = 這個函式會花時間（不會立刻回傳）
+    ///   await  = 「在這裡等，但不要卡住畫面」
+    ///   throws = 失敗時會丟出錯誤
+    func searchAddress() async {
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else {
+            searchResults = []
+            showSearchResults = false
+            return
+        }
+
+        isSearching = true
+        defer { isSearching = false }  // SWIFT 教學：defer 保證這行最後一定會執行
+
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = trimmed
+
+        // 把搜尋範圍偏向目前地圖可見區域
+        // 這讓「信義區」這種搜尋詞優先顯示台北的結果
+        if let userCoord = locationService.userLocation {
+            request.region = MKCoordinateRegion(
+                center: userCoord,
+                span: MKCoordinateSpan(latitudeDelta: 0.5, longitudeDelta: 0.5)
+            )
+        }
+
+        do {
+            let response = try await MKLocalSearch(request: request).start()
+            searchResults = response.mapItems.map { item in
+                SearchResult(
+                    name: item.name ?? trimmed,
+                    address: item.placemark.title ?? "",
+                    coordinate: item.placemark.coordinate,
+                    mapItem: item
+                )
+            }
+            showSearchResults = true
+        } catch {
+            searchResults = []
+            showSearchResults = false
+        }
+    }
+
+    /// 使用者點選搜尋結果後，飛到那個位置。
+    func selectSearchResult(_ result: SearchResult) {
+        cameraPosition = .region(MKCoordinateRegion(
+            center: result.coordinate,
+            span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+        ))
+        searchQuery = result.name
+        showSearchResults = false
+        searchResults = []
+    }
+
+    // MARK: - 停車場
 
     func selectSpot(_ spot: ParkingSpot) {
         selectedSpot = spot
     }
 
-    // MARK: - Data Loading
-
-    /// Fetch parking spots near the user (or map centre if no GPS).
     func loadNearbySpots() async {
-        // SWIFT LESSON: `perform` is from BaseViewModel.
-        // It automatically sets isLoading = true before the block
-        // and isLoading = false after. Any thrown error is caught
-        // and stored in `self.error`. This removes boilerplate
-        // from every single async function.
         await perform {
             let coord = self.locationService.userLocation
                 ?? CLLocationCoordinate2D(latitude: 25.0478, longitude: 121.5170)
-
             self.spots = try await self.parkingService.fetchNearbySpots(
                 coordinate: coord,
                 radiusMeters: 5000
             )
-            self.autoCenterIfNeeded()
         }
     }
 
-    /// Search for parking using Apple Maps data (MKLocalSearch).
-    func search() async {
-        let trimmed = searchQuery.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else {
-            await loadNearbySpots()
-            return
-        }
-        await perform {
-            let coord = self.locationService.userLocation
-            self.spots = try await self.parkingService.searchSpots(
-                query: trimmed,
-                near: coord
-            )
-            // Fly the camera to the first result
-            if let first = self.spots.first {
-                self.cameraPosition = .region(MKCoordinateRegion(
-                    center: first.coordinate,
-                    span: MKCoordinateSpan(latitudeDelta: 0.04, longitudeDelta: 0.04)
-                ))
-            }
-        }
-    }
+    // MARK: - 自訂圖釘
 
-    // MARK: - Custom Pin Actions
-
-    /// Called when the user long-presses on the map.
     func handleLongPress(at coordinate: CLLocationCoordinate2D) {
         pendingPinCoordinate = coordinate
         isAddingPin = true
     }
 
-    /// Save a new custom pin after the user fills in the form.
     func addPin(title: String, note: String) {
         guard let coord = pendingPinCoordinate else { return }
-        let pin = CustomPin(coordinate: coord, title: title, note: note)
-        customPins.append(pin)
+        customPins.append(CustomPin(coordinate: coord, title: title, note: note))
         saveCustomPins()
         isAddingPin = false
         pendingPinCoordinate = nil
     }
 
-    /// Open the edit form for an existing pin.
-    func editPin(_ pin: CustomPin) {
-        editingPin = pin
-    }
+    func editPin(_ pin: CustomPin) { editingPin = pin }
 
-    /// Save changes to an existing pin.
     func updatePin(_ updated: CustomPin) {
-        guard let index = customPins.firstIndex(where: { $0.id == updated.id }) else { return }
-        customPins[index] = updated
+        guard let i = customPins.firstIndex(where: { $0.id == updated.id }) else { return }
+        customPins[i] = updated
         saveCustomPins()
         editingPin = nil
     }
 
-    /// Remove a custom pin permanently.
     func deletePin(_ pin: CustomPin) {
         customPins.removeAll { $0.id == pin.id }
         saveCustomPins()
         editingPin = nil
     }
 
-    // MARK: - Persistence
-
-    // SWIFT LESSON: We encode the [CustomPin] array as JSON bytes
-    // and store them in UserDefaults under a string key.
-    // UserDefaults is the right choice for small amounts of
-    // simple user data. For large or relational data, use Core Data
-    // or SwiftData instead.
+    // MARK: - 持久化
 
     private func saveCustomPins() {
         guard let data = try? JSONEncoder().encode(customPins) else { return }
-        UserDefaults.standard.set(data, forKey: pinsStorageKey)
+        UserDefaults.standard.set(data, forKey: pinsKey)
     }
 
     private func loadCustomPins() {
-        guard let data = UserDefaults.standard.data(forKey: pinsStorageKey),
+        guard let data = UserDefaults.standard.data(forKey: pinsKey),
               let pins = try? JSONDecoder().decode([CustomPin].self, from: data)
         else { return }
         customPins = pins
