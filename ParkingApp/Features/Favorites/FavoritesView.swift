@@ -133,8 +133,10 @@ struct FavoriteRow: View {
                 .buttonStyle(.plain)
             }
             .padding(14)
-            .background(.secondarySystemBackground,
-                        in: RoundedRectangle(cornerRadius: 14))
+            .background(
+                Color(UIColor.secondarySystemBackground),
+                in: RoundedRectangle(cornerRadius: 14)
+            )
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $showDetail) {

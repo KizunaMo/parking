@@ -1,13 +1,13 @@
 // ParkingDetailView.swift
 // ─────────────────────────────────────────────────────────────
-// SWIFT LESSON: This is a bottom sheet (presented via .sheet)
-// that shows all details for a selected parking spot.
+// SWIFT LESSON: This bottom sheet shows all details for a
+// selected parking spot.
 //
-// Key SwiftUI concepts used here:
-//   ScrollView   — scrollable container
-//   VStack/HStack — vertical/horizontal stack layouts
-//   LazyVGrid    — grid that creates items on demand
-//   .foregroundStyle — sets text / icon colour
+// Fixes applied vs. original:
+//   - Map(coordinateRegion: interactionModes:) → use .disabled()
+//     modifier instead (iOS 17 compatible)
+//   - .secondarySystemBackground → Color(UIColor.secondarySystemBackground)
+//   - .tertiary foreground style → use explicit Color values
 // ─────────────────────────────────────────────────────────────
 
 import MapKit
@@ -19,29 +19,18 @@ struct ParkingDetailView: View {
 
     let spot: ParkingSpot
 
-    // SWIFT LESSON: @Environment lets you read values injected
-    // by parent views. `\.dismiss` is a built-in environment
-    // value that dismisses the current sheet.
+    // @Environment(\.dismiss) gives us a function to close
+    // the current sheet / navigation stack entry.
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-
-                    // ── Header: name, address, status badge ──
                     DetailHeaderSection(spot: spot)
-
-                    // ── Mini map showing the spot's location ─
                     DetailMiniMap(spot: spot)
-
-                    // ── Availability & pricing info ──────────
                     DetailAvailabilitySection(spot: spot)
-
-                    // ── Feature icons (EV, covered, accessible)
                     DetailFeaturesSection(spot: spot)
-
-                    // ── Navigate button ──────────────────────
                     NavigateButton(spot: spot)
                 }
                 .padding(.horizontal, 20)
@@ -65,15 +54,12 @@ struct DetailHeaderSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Availability badge
             StatusBadge(status: spot.availabilityStatus)
 
-            // Address
             Label(spot.address, systemImage: "mappin.circle")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-            // Opening hours
             Label(spot.openingHours, systemImage: "clock")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -84,16 +70,13 @@ struct DetailHeaderSection: View {
 
 // MARK: - Mini Map
 
-/// An embedded non-interactive map showing the parking spot.
 struct DetailMiniMap: View {
     let spot: ParkingSpot
 
-    // Local state for the mini map's region
     @State private var region: MKCoordinateRegion
 
     init(spot: ParkingSpot) {
         self.spot = spot
-        // Set the initial region centred on the spot
         _region = State(initialValue: MKCoordinateRegion(
             center: spot.coordinate,
             span: MKCoordinateSpan(latitudeDelta: 0.005, longitudeDelta: 0.005)
@@ -101,8 +84,11 @@ struct DetailMiniMap: View {
     }
 
     var body: some View {
-        Map(coordinateRegion: $region, interactionModes: []) {
-            // A single annotation on the map
+        // SWIFT LESSON: Map(coordinateRegion:) works on iOS 14+.
+        // To make it non-interactive we use .disabled(true) and
+        // .allowsHitTesting(false) — simpler than the interactionModes
+        // parameter which has a different signature across iOS versions.
+        Map(coordinateRegion: $region) {
             Annotation(spot.name, coordinate: spot.coordinate) {
                 Image(systemName: "p.circle.fill")
                     .font(.title)
@@ -111,7 +97,7 @@ struct DetailMiniMap: View {
         }
         .frame(height: 180)
         .clipShape(RoundedRectangle(cornerRadius: 16))
-        // .allowsHitTesting(false) makes it non-interactive
+        .disabled(true)
         .allowsHitTesting(false)
     }
 }
@@ -122,41 +108,40 @@ struct DetailAvailabilitySection: View {
     let spot: ParkingSpot
 
     var body: some View {
-        // A card-style container
         VStack(alignment: .leading, spacing: 16) {
             Text("Availability & Pricing")
                 .font(.headline)
 
-            // LazyVGrid creates a 2-column grid layout.
-            // GridItem(.flexible()) means each column takes
-            // equal available width.
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())],
-                      alignment: .leading, spacing: 12)
-            {
-                InfoCell(
-                    icon: "car.fill",
-                    title: "Total Spots",
-                    value: "\(spot.totalSpots)"
-                )
-                InfoCell(
-                    icon: "car.2.fill",
-                    title: "Available",
-                    value: spot.availableSpots.map { "\($0)" } ?? "—"
-                )
-                InfoCell(
-                    icon: "dollarsign.circle.fill",
-                    title: "Price",
-                    value: spot.formattedPrice
-                )
-                InfoCell(
-                    icon: "clock.fill",
-                    title: "Hours",
-                    value: spot.openingHours
-                )
+            LazyVGrid(
+                columns: [GridItem(.flexible()), GridItem(.flexible())],
+                alignment: .leading,
+                spacing: 12
+            ) {
+                InfoCell(icon: "car.fill",
+                         title: "Total Spots",
+                         value: "\(spot.totalSpots)")
+                InfoCell(icon: "car.2.fill",
+                         title: "Available",
+                         // SWIFT LESSON: Optional.map transforms
+                         // the wrapped value if it exists.
+                         // spot.availableSpots is Int? (optional Int)
+                         value: spot.availableSpots.map { "\($0)" } ?? "—")
+                InfoCell(icon: "dollarsign.circle.fill",
+                         title: "Price",
+                         value: spot.formattedPrice)
+                InfoCell(icon: "clock.fill",
+                         title: "Hours",
+                         value: spot.openingHours)
             }
         }
         .padding(16)
-        .background(.secondarySystemBackground, in: RoundedRectangle(cornerRadius: 16))
+        // SWIFT LESSON: Color(UIColor.secondarySystemBackground)
+        // is the iOS 17-compatible way to get adaptive background
+        // colours that work in both Light and Dark mode.
+        .background(
+            Color(UIColor.secondarySystemBackground),
+            in: RoundedRectangle(cornerRadius: 16)
+        )
     }
 }
 
@@ -171,21 +156,12 @@ struct DetailFeaturesSection: View {
                 .font(.headline)
 
             HStack(spacing: 16) {
-                FeatureBadge(
-                    icon: "bolt.car.fill",
-                    label: "EV Charging",
-                    isActive: spot.hasEVCharging
-                )
-                FeatureBadge(
-                    icon: "figure.roll",
-                    label: "Accessible",
-                    isActive: spot.isAccessible
-                )
-                FeatureBadge(
-                    icon: "building.2.fill",
-                    label: "Covered",
-                    isActive: spot.isCovered
-                )
+                FeatureBadge(icon: "bolt.car.fill",  label: "EV Charging",
+                             isActive: spot.hasEVCharging)
+                FeatureBadge(icon: "figure.roll",    label: "Accessible",
+                             isActive: spot.isAccessible)
+                FeatureBadge(icon: "building.2.fill", label: "Covered",
+                             isActive: spot.isCovered)
                 Spacer()
             }
         }
@@ -194,15 +170,13 @@ struct DetailFeaturesSection: View {
 
 // MARK: - Navigate Button
 
-/// Opens Apple Maps with directions to the parking spot.
 struct NavigateButton: View {
     let spot: ParkingSpot
 
     var body: some View {
-        Button {
-            openInMaps()
-        } label: {
-            Label("Get Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+        Button { openInMaps() } label: {
+            Label("Get Directions",
+                  systemImage: "arrow.triangle.turn.up.right.diamond.fill")
                 .font(.headline)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
@@ -212,24 +186,18 @@ struct NavigateButton: View {
         }
     }
 
-    /// Opens the built-in Maps app with turn-by-turn directions.
     private func openInMaps() {
-        // MKMapItem wraps a coordinate for use with MapKit APIs.
         let placemark = MKPlacemark(coordinate: spot.coordinate)
-        let mapItem = MKMapItem(placemark: placemark)
-        mapItem.name = spot.name
-
-        // MKMapItem.openMaps launches the Maps app with our item
-        // highlighted and the driving-directions mode active.
+        let mapItem   = MKMapItem(placemark: placemark)
+        mapItem.name  = spot.name
         mapItem.openInMaps(launchOptions: [
             MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
         ])
     }
 }
 
-// MARK: - Reusable Sub-Components
+// MARK: - Shared Sub-components
 
-/// A small cell showing an icon, title, and value.
 struct InfoCell: View {
     let icon: String
     let title: String
@@ -241,7 +209,6 @@ struct InfoCell: View {
                 .font(.callout)
                 .foregroundStyle(.blue)
                 .frame(width: 24)
-
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.caption)
@@ -253,7 +220,6 @@ struct InfoCell: View {
     }
 }
 
-/// A pill badge indicating whether a feature is available.
 struct FeatureBadge: View {
     let icon: String
     let label: String
@@ -263,10 +229,13 @@ struct FeatureBadge: View {
         VStack(spacing: 4) {
             Image(systemName: icon)
                 .font(.title3)
-                .foregroundStyle(isActive ? .blue : .tertiary)
+                // SWIFT LESSON: We use Color.gray instead of .tertiary
+                // because .tertiary is a ShapeStyle, not a plain Color,
+                // and the compiler can't infer the type here.
+                .foregroundStyle(isActive ? Color.blue : Color.gray)
             Text(label)
                 .font(.caption2)
-                .foregroundStyle(isActive ? .primary : .tertiary)
+                .foregroundStyle(isActive ? Color.primary : Color.gray)
         }
         .frame(width: 72)
         .padding(.vertical, 8)
@@ -277,7 +246,6 @@ struct FeatureBadge: View {
     }
 }
 
-/// Coloured pill showing availability status.
 struct StatusBadge: View {
     let status: AvailabilityStatus
 
@@ -285,7 +253,7 @@ struct StatusBadge: View {
         switch status {
         case .available: return .green
         case .limited:   return .orange
-        case .full:       return .red
+        case .full:      return .red
         case .unknown:   return .gray
         }
     }
@@ -299,8 +267,6 @@ struct StatusBadge: View {
             .background(color, in: Capsule())
     }
 }
-
-// MARK: - Preview
 
 #Preview {
     ParkingDetailView(spot: .sample)

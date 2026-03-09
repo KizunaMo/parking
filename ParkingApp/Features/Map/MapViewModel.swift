@@ -20,8 +20,7 @@ import Foundation
 
 /// ViewModel for the main map screen.
 /// @Observable means SwiftUI will track which properties each
-/// view reads and only re-render when those properties change —
-/// much more efficient than the old ObservableObject + @Published.
+/// view reads and only re-render when those properties change.
 @MainActor
 final class MapViewModel: BaseViewModel {
 
@@ -33,12 +32,9 @@ final class MapViewModel: BaseViewModel {
     /// The currently selected spot (drives the detail sheet).
     var selectedSpot: ParkingSpot?
 
-    /// Controls whether the detail sheet is presented.
-    var isDetailPresented = false
-
     /// The map's current visible region.
     /// `MKCoordinateRegion` combines a centre coordinate with a
-    /// span (zoom level) that determines how much area is shown.
+    /// zoom span (how much of the map is visible).
     var region = MKCoordinateRegion(
         center: CLLocationCoordinate2D(latitude: 37.7749, longitude: -122.4194),
         span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
@@ -49,21 +45,25 @@ final class MapViewModel: BaseViewModel {
 
     // MARK: - Private Dependencies
 
+    // SWIFT LESSON: We store the services as properties.
+    // They are created eagerly here (not from ServiceLocator)
+    // because ServiceLocator.shared is an actor and cannot be
+    // called synchronously in an init.
     private let parkingService: ParkingServiceProtocol
     private let locationService: LocationService
 
     // MARK: - Init
 
-    /// Initialise by resolving services from the DI container.
-    /// Using `try!` here is intentional — if these services are
-    /// missing it is a programming error caught in development.
-    init() {
-        // ServiceLocator.shared is the global DI container.
-        // `resolve()` returns the registered instance or throws.
-        self.parkingService = (try? ServiceLocator.shared.tryResolve(ParkingService.self))
-            ?? ParkingService()
-        self.locationService = (try? ServiceLocator.shared.tryResolve(LocationService.self))
-            ?? LocationService()
+    init(
+        parkingService: ParkingServiceProtocol = ParkingService(),
+        locationService: LocationService = LocationService()
+    ) {
+        // SWIFT LESSON: When a class inherits from another,
+        // you must call super.init() to initialise the parent.
+        // BaseViewModel.init() sets up isLoading and error.
+        self.parkingService = parkingService
+        self.locationService = locationService
+        super.init()
     }
 
     // MARK: - Actions (called by the View)
@@ -82,7 +82,6 @@ final class MapViewModel: BaseViewModel {
     /// Called when user taps a map annotation pin.
     func selectSpot(_ spot: ParkingSpot) {
         selectedSpot = spot
-        isDetailPresented = true
     }
 
     /// Called when user taps the "My Location" button.
@@ -99,7 +98,6 @@ final class MapViewModel: BaseViewModel {
         // `perform` is from BaseViewModel — it sets isLoading=true,
         // catches errors into `self.error`, and resets isLoading when done.
         await perform {
-            // Use user's real location if available, otherwise map centre.
             let searchCoord = self.locationService.userLocation ?? self.region.center
 
             self.spots = try await self.parkingService.fetchNearbySpots(
@@ -107,7 +105,6 @@ final class MapViewModel: BaseViewModel {
                 radiusMeters: 5000   // 5 km radius
             )
 
-            // If we got the user location, re-centre the map on them.
             if let userCoord = self.locationService.userLocation {
                 self.region = MKCoordinateRegion(
                     center: userCoord,

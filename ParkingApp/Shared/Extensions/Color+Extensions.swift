@@ -33,6 +33,6 @@ extension ShapeStyle where Self == Color {
     /// Equivalent to UIColor.secondarySystemBackground.
     /// Adapts automatically to Light / Dark mode.
     static var secondarySystemBackground: Color {
-        Color(uiColor: .secondarySystemBackground)
+        Color(UIColor.secondarySystemBackground)
     }
 }
