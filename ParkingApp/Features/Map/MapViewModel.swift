@@ -83,12 +83,10 @@ final class MapViewModel: BaseViewModel {
     /// Called by the "My Location" button.
     func centerOnUser() {
         guard let coord = locationService.userLocation else { return }
-        withAnimation {
-            region = MKCoordinateRegion(
-                center: coord,
-                span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
-            )
-        }
+        region = MKCoordinateRegion(
+            center: coord,
+            span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
+        )
     }
 
     /// Automatically center once when the first GPS fix arrives.
