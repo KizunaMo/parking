@@ -1,62 +1,57 @@
-# Xcode
-#
-# gitignore contributors: remember to update Global/Xcode.gitignore, Objective-C.gitignore & Swift.gitignore
-
-## User settings
+# ── Xcode ──────────────────────────────────────────────────
+# User-specific Xcode settings (not shared with teammates)
 xcuserdata/
+*.xcuserstate
+*.xcuserdatad/
 
-## Obj-C/Swift specific
-*.hmap
+# Build artefacts produced by Xcode
+DerivedData/
+build/
 
-## App packaging
-*.ipa
-*.dSYM.zip
-*.dSYM
+# Xcode Previews cache
+*.xcscmblueprint
+*.xccheckout
 
-## Playgrounds
-timeline.xctimeline
-playground.xcworkspace
-
-# Swift Package Manager
-#
-# Add this line if you want to avoid checking in source code from Swift Package Manager dependencies.
-# Packages/
-# Package.pins
+# ── Swift Package Manager ───────────────────────────────────
+# Resolved dependency lock file — commit this if you want
+# reproducible builds across the team, ignore it if you prefer
+# each developer to resolve independently.
+# Uncomment the next line to ignore it:
 # Package.resolved
-# *.xcodeproj
-#
-# Xcode automatically generates this directory with a .xcworkspacedata file and xcuserdata
-# hence it is not needed unless you have added a package configuration file to your project
-# .swiftpm
 
+# SPM build output
 .build/
+.swiftpm/xcode/
 
-# CocoaPods
-#
-# We recommend against adding the Pods directory to your .gitignore. However
-# you should judge for yourself, the pros and cons are mentioned at:
-# https://guides.cocoapods.org/using/using-cocoapods.html#should-i-check-the-pods-directory-into-source-control
-#
-# Pods/
-#
-# Add this line if you want to avoid checking in source code from the Xcode workspace
-# *.xcworkspace
+# ── macOS system files ──────────────────────────────────────
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
 
-# Carthage
-#
-# Add this line if you want to avoid checking in source code from Carthage dependencies.
-# Carthage/Checkouts
+# ── Environment / Secrets ───────────────────────────────────
+# NEVER commit API keys or secrets
+*.env
+Secrets.swift
+Config.xcconfig      # if it contains keys; use a template instead
 
+# ── CocoaPods (not used here, but listed for safety) ────────
+Pods/
+Podfile.lock
+
+# ── Carthage ────────────────────────────────────────────────
 Carthage/Build/
 
-# fastlane
-#
-# It is recommended to not store the screenshots in the git repo.
-# Instead, use fastlane to re-generate the screenshots whenever they are needed.
-# For more information about the recommended setup visit:
-# https://docs.fastlane.tools/best-practices/source-control/#source-control
-
+# ── Fastlane ────────────────────────────────────────────────
 fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+# ── Testing ─────────────────────────────────────────────────
+*.xcresult
+
+# ── Editor temp files ────────────────────────────────────────
+*.swp
+*~
