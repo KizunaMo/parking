@@ -1,0 +1,57 @@
+# ── Xcode ──────────────────────────────────────────────────
+# User-specific Xcode settings (not shared with teammates)
+xcuserdata/
+*.xcuserstate
+*.xcuserdatad/
+
+# Build artefacts produced by Xcode
+DerivedData/
+build/
+
+# Xcode Previews cache
+*.xcscmblueprint
+*.xccheckout
+
+# ── Swift Package Manager ───────────────────────────────────
+# Resolved dependency lock file — commit this if you want
+# reproducible builds across the team, ignore it if you prefer
+# each developer to resolve independently.
+# Uncomment the next line to ignore it:
+# Package.resolved
+
+# SPM build output
+.build/
+.swiftpm/xcode/
+
+# ── macOS system files ──────────────────────────────────────
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+
+# ── Environment / Secrets ───────────────────────────────────
+# NEVER commit API keys or secrets
+*.env
+Secrets.swift
+Config.xcconfig      # if it contains keys; use a template instead
+
+# ── CocoaPods (not used here, but listed for safety) ────────
+Pods/
+Podfile.lock
+
+# ── Carthage ────────────────────────────────────────────────
+Carthage/Build/
+
+# ── Fastlane ────────────────────────────────────────────────
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output
+
+# ── Testing ─────────────────────────────────────────────────
+*.xcresult
+
+# ── Editor temp files ────────────────────────────────────────
+*.swp
+*~
