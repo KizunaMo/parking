@@ -47,8 +47,10 @@ struct SearchView: View {
                     }
                 }
                 .padding(12)
-                .background(.secondarySystemBackground,
-                            in: RoundedRectangle(cornerRadius: 12))
+                .background(
+                    Color(UIColor.secondarySystemBackground),
+                    in: RoundedRectangle(cornerRadius: 12)
+                )
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
 
@@ -150,11 +152,13 @@ struct SearchResultRow: View {
 
                 Image(systemName: "chevron.right")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.secondary.opacity(0.5))
             }
             .padding(14)
-            .background(.secondarySystemBackground,
-                        in: RoundedRectangle(cornerRadius: 14))
+            .background(
+                Color(UIColor.secondarySystemBackground),
+                in: RoundedRectangle(cornerRadius: 14)
+            )
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $showDetail) {
