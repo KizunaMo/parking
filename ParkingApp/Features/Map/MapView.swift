@@ -129,34 +129,32 @@ struct MapView: View {
 /// Separated from MapView so the map code stays focused.
 struct ParkingMapLayer: View {
 
-    // SWIFT LESSON: @Bindable lets us create $ bindings to an
-    // @Observable class. We need this for Map(position: $...).
     @Bindable var viewModel: MapViewModel
 
+    // SWIFT LESSON: This @State stores the finger's screen position
+    // while the user is holding down. It lives here (in the View)
+    // because it is purely about tracking a touch — not business logic.
+    @State private var pressLocation: CGPoint = .zero
+
     var body: some View {
-        // SWIFT LESSON: MapReader gives us a `proxy` object.
-        // proxy.convert(point, from: .local) turns a screen
-        // CGPoint into a real CLLocationCoordinate2D — this is
-        // how we get the map coordinate from a long-press.
+        // MapReader gives us `proxy` — the bridge between screen
+        // pixels and real GPS coordinates on the map.
         MapReader { proxy in
             Map(position: $viewModel.cameraPosition) {
 
-                // ── User location blue dot ───────────────────
+                // ── Built-in blue GPS dot ────────────────────
+                // UserAnnotation() renders Apple's standard blue
+                // pulsing circle that shows "you are here".
                 UserAnnotation()
 
                 // ── Parking spot pins ────────────────────────
-                // SWIFT LESSON: ForEach inside Map{} creates one
-                // Annotation per item. Each Annotation needs a
-                // unique `anchor` point (where the pin "points to").
                 ForEach(viewModel.spots) { spot in
                     Annotation(spot.name, coordinate: spot.coordinate, anchor: .bottom) {
                         ParkingPin(
                             status: spot.availabilityStatus,
                             isSelected: viewModel.selectedSpot?.id == spot.id
                         )
-                        .onTapGesture {
-                            viewModel.selectSpot(spot)
-                        }
+                        .onTapGesture { viewModel.selectSpot(spot) }
                     }
                 }
 
@@ -164,48 +162,54 @@ struct ParkingMapLayer: View {
                 ForEach(viewModel.customPins) { pin in
                     Annotation(pin.title, coordinate: pin.coordinate, anchor: .bottom) {
                         CustomPinView(pin: pin)
-                            .onTapGesture {
-                                viewModel.editPin(pin)
-                            }
+                            .onTapGesture { viewModel.editPin(pin) }
                     }
                 }
             }
-            // Map style — standard is the familiar Apple Maps look.
-            // You can switch to .hybrid (satellite + roads) or
-            // .imagery (pure satellite) easily here.
             .mapStyle(.standard)
 
-            // Show the compass and scale ruler on the map
+            // ── Built-in MapKit UI controls ──────────────────
+            // SWIFT LESSON: .mapControls{} is the correct way to
+            // add Apple's native map controls. They are rendered
+            // by MapKit itself, so they never block map gestures.
+            //
+            // MapUserLocationButton — the arrow icon that centers
+            //   the map on your GPS position (just like Apple Maps).
+            // MapZoomStepper        — the + / - zoom buttons.
+            // MapCompass            — appears when map is rotated.
+            // MapScaleView          — distance scale in the corner.
             .mapControls {
+                MapUserLocationButton()  // ← "locate me" arrow icon
+                MapZoomStepper()         // ← +/- zoom buttons
                 MapCompass()
                 MapScaleView()
             }
 
-            // ── Long-press to drop a pin ─────────────────────
-            // SWIFT LESSON: We combine two gestures:
-            //   DragGesture(minimumDistance: 0) — captures the
-            //     finger position the moment it touches the screen.
-            //   LongPressGesture — fires after holding 0.6 seconds.
-            // `.simultaneously` means both run at the same time.
-            // We save the finger position in `tapLocation` and use
-            // it when the long press fires.
-            .gesture(
-                LongPressGesture(minimumDuration: 0.6)
-                    .simultaneously(with: DragGesture(minimumDistance: 0))
-                    .onEnded { value in
-                        // value.second is the DragGesture's value
-                        guard let dragValue = value.second else { return }
-
-                        // Convert screen point → map coordinate
-                        guard let coord = proxy.convert(
-                            dragValue.startLocation, from: .local
-                        ) else { return }
-
-                        // Haptic feedback so user knows the press registered
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        viewModel.handleLongPress(at: coord)
-                    }
-            )
+            // ── Long-press to drop a custom pin ─────────────
+            // SWIFT LESSON: Why not .gesture()?
+            // Attaching a .gesture() to the Map directly BLOCKS
+            // the map's own pan/zoom gestures — that's why zoom
+            // was broken before.
+            //
+            // The correct approach is TWO separate modifiers:
+            //   1. .onContinuousHover — tracks finger position
+            //      as it moves (so we know WHERE the press is)
+            //   2. .onLongPressGesture — fires after 0.7s hold
+            //      WITHOUT stealing pan/zoom from the map.
+            //
+            // We store the finger position in @State pressLocation
+            // and read it when the long press fires.
+            .onContinuousHover { phase in
+                if case .active(let location) = phase {
+                    pressLocation = location
+                }
+            }
+            .onLongPressGesture(minimumDuration: 0.7) {
+                // Convert stored screen point → GPS coordinate
+                guard let coord = proxy.convert(pressLocation, from: .local) else { return }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                viewModel.handleLongPress(at: coord)
+            }
         }
     }
 }

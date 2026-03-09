@@ -1,36 +1,35 @@
 // MapControlsView.swift
 // ─────────────────────────────────────────────────────────────
 // ARCHITECTURE LESSON:
-// Pulling UI components into their own files has two benefits:
-//   1. MapView.swift stays short and easy to scan
-//   2. You can add/change controls here without touching the map
+// This file only contains our CUSTOM controls — buttons we built.
+// Apple's built-in map controls (locate me, zoom, compass, scale)
+// are added via .mapControls{} in MapView.swift, NOT here.
+// That's the correct separation: MapKit owns its controls,
+// we own ours.
+//
+// To add a new button to the map:
+//   1. Add a MapControlButton(...) line in MapControlsView
+//   2. Add the corresponding function in MapViewModel
+//   Done — MapView.swift never needs to change.
 // ─────────────────────────────────────────────────────────────
 
 import SwiftUI
 
 // MARK: - Controls Row
 
-/// The floating button row at the bottom of the map.
+/// Our custom floating button row shown at the bottom of the map.
+/// Apple's "locate me" arrow and zoom +/- are handled separately
+/// via .mapControls{} in ParkingMapLayer — they live on the
+/// right edge just like in Apple Maps.
 struct MapControlsView: View {
 
-    // SWIFT LESSON: We pass the ViewModel as a plain `let` here
-    // because MapControlsView only CALLS functions on it —
-    // it doesn't need a @Binding or @Bindable because it doesn't
-    // directly mutate any stored property.
     let viewModel: MapViewModel
 
     var body: some View {
         HStack(spacing: 12) {
-            // ── My Location ──────────────────────────────────
-            MapControlButton(
-                icon: "location.fill",
-                label: "My Location",
-                color: .blue
-            ) {
-                viewModel.centerOnUser()
-            }
 
             // ── Refresh nearby spots ─────────────────────────
+            // Reloads parking spots around the current map centre.
             MapControlButton(
                 icon: "arrow.clockwise",
                 label: "Refresh",
@@ -40,9 +39,15 @@ struct MapControlsView: View {
             }
 
             // ── Long-press hint ──────────────────────────────
-            // SWIFT LESSON: A small hint label teaches new users
-            // about features they might not discover on their own.
+            // A small discovery hint — teaches users about the
+            // long-press feature without cluttering the UI.
             HintBadge(text: "Hold map\nto add pin")
+
+            // ── Add more buttons here in the future ──────────
+            // Example: filter by EV charging, covered, etc.
+            // MapControlButton(icon: "bolt.car", label: "EV Only", color: .green) {
+            //     viewModel.filterEVOnly()
+            // }
         }
         .padding(.horizontal, 16)
     }
@@ -50,9 +55,9 @@ struct MapControlsView: View {
 
 // MARK: - Reusable Control Button
 
-/// A single circular floating button used in MapControlsView.
-/// Making this its own struct means we can add more buttons
-/// later by just adding one line to MapControlsView.
+/// A single labelled circular button.
+/// Keeping this as its own struct means every button in the row
+/// automatically looks the same — consistent design with zero effort.
 struct MapControlButton: View {
     let icon: String
     let label: String
