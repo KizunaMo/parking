@@ -84,16 +84,16 @@ struct DetailMiniMap: View {
     }
 
     var body: some View {
-        // SWIFT LESSON: Map(coordinateRegion:) works on iOS 14+.
-        // To make it non-interactive we use .disabled(true) and
-        // .allowsHitTesting(false) — simpler than the interactionModes
-        // parameter which has a different signature across iOS versions.
-        Map(coordinateRegion: $region) {
-            Annotation(spot.name, coordinate: spot.coordinate) {
-                Image(systemName: "p.circle.fill")
-                    .font(.title)
-                    .foregroundStyle(.blue)
-            }
+        // SWIFT LESSON: Map(coordinateRegion:annotationItems:annotationContent:)
+        // is the iOS 14–16 compatible way to show pins on a map.
+        // The newer Annotation{} closure syntax only works with
+        // Map(initialPosition:) which requires iOS 17's new MapKit API.
+        //
+        // We pass a single-element array as annotationItems and use
+        // MapMarker — the simplest built-in pin view.
+        Map(coordinateRegion: $region,
+            annotationItems: [spot]) { item in
+            MapMarker(coordinate: item.coordinate, tint: .blue)
         }
         .frame(height: 180)
         .clipShape(RoundedRectangle(cornerRadius: 16))

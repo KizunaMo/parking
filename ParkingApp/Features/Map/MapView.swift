@@ -89,20 +89,22 @@ struct ParkingMapContent: View {
         // Map(coordinateRegion:) — iOS 14–17 compatible API.
         // The $ prefix creates a Binding so the map can write
         // back to viewModel.region when the user scrolls.
+        // SWIFT LESSON: Map(coordinateRegion:annotationItems:annotationContent:)
+        // is the iOS 14–16 compatible annotation API. The newer Annotation{}
+        // closure syntax only works with Map(initialPosition:) on iOS 17+.
+        //
+        // annotationItems: takes any RandomAccessCollection of Identifiable items.
+        // annotationContent: returns a MapAnnotationProtocol value per item.
+        // MapAnnotation lets us embed any SwiftUI View as a custom pin.
         Map(coordinateRegion: $viewModel.region,
-            showsUserLocation: true)
-        {
-            // Render each spot as a custom pin annotation.
-            // ForEach loops over the array; `id: \.id` helps
-            // SwiftUI track which items changed.
-            ForEach(viewModel.spots) { spot in
-                Annotation(spot.name, coordinate: spot.coordinate) {
-                    ParkingPin(
-                        status: spot.availabilityStatus,
-                        isSelected: viewModel.selectedSpot?.id == spot.id
-                    )
-                    .onTapGesture { viewModel.selectSpot(spot) }
-                }
+            showsUserLocation: true,
+            annotationItems: viewModel.spots) { spot in
+            MapAnnotation(coordinate: spot.coordinate) {
+                ParkingPin(
+                    status: spot.availabilityStatus,
+                    isSelected: viewModel.selectedSpot?.id == spot.id
+                )
+                .onTapGesture { viewModel.selectSpot(spot) }
             }
         }
     }
