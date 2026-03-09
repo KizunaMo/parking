@@ -116,7 +116,7 @@ final class ParkingService: ParkingServiceProtocol {
             // Convert MKMapItem → ParkingSpot
             // SWIFT LESSON: .compactMap is like .map but drops nil results.
             // We use it because not every MKMapItem has a name/coordinate.
-            let liveSpots: [ParkingSpot] = response.mapItems.compactMap { item in
+            let liveSpots: [ParkingSpot] = response.mapItems.compactMap { item -> ParkingSpot? in
                 guard let name = item.name else { return nil }
                 let coord = item.placemark.coordinate
                 // Guard against invalid coordinates (0,0)
