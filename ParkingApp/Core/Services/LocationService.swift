@@ -99,11 +99,19 @@ extension LocationService: CLLocationManagerDelegate {
     nonisolated func locationManagerDidChangeAuthorization(
         _ manager: CLLocationManager
     ) {
+        // SWIFT LESSON: CLLocationManager is not Sendable, so we cannot
+        // pass `manager` into a @MainActor Task closure — Swift 6 strict
+        // concurrency would flag that as a potential data race.
+        //
+        // Solution: read the Sendable value (CLAuthorizationStatus is an
+        // enum, so it IS Sendable) here on the calling thread, then send
+        // only that value across the concurrency boundary.
+        let status = manager.authorizationStatus
         Task { @MainActor in
-            self.authorizationStatus = manager.authorizationStatus
-            if manager.authorizationStatus == .authorizedWhenInUse ||
-               manager.authorizationStatus == .authorizedAlways {
-                manager.startUpdatingLocation()
+            self.authorizationStatus = status
+            if status == .authorizedWhenInUse || status == .authorizedAlways {
+                // self.manager is safe here — it lives on @MainActor
+                self.manager.startUpdatingLocation()
             }
         }
     }
