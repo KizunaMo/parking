@@ -21,15 +21,16 @@ struct ParkingAppApp: App {
         WindowGroup {
             // AMOKit provides AMOKitApp which handles the splash →
             // content → error transition for us automatically.
+            // SWIFT LESSON: AMOKitApp handles three states automatically:
+            //   - While bootstrapping → shows SplashView
+            //   - Bootstrap succeeded → shows ContentView
+            //   - Bootstrap failed → shows a built-in red error text
             AMOKitApp(environment: environment) {
                 // ✅ App is ready: show the main tab bar
                 ContentView()
             } splash: {
                 // ⏳ Still bootstrapping: show our branded splash
                 SplashView()
-            } errorView: { error in
-                // ❌ Bootstrap failed: show an error screen
-                StartupErrorView(error: error)
             }
         }
     }
