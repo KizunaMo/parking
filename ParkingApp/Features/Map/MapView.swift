@@ -221,7 +221,7 @@ struct SearchDropdown: View {
 
 struct StylePickerButton: View {
 
-    let viewModel: MapViewModel
+    @Bindable var viewModel: MapViewModel
     @State private var showPicker = false
 
     private var icon: String {
