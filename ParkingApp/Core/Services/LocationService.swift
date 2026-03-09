@@ -48,6 +48,10 @@ final class LocationService: NSObject, Service {
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
+        // 在 init 就請求權限，不等 initialize()
+        // 因為 MapViewModel 直接 new LocationService()
+        // 不經過 ServiceLocator，initialize() 不一定會被呼叫
+        manager.requestWhenInUseAuthorization()
     }
 
     // MARK: - Service Lifecycle
@@ -55,9 +59,8 @@ final class LocationService: NSObject, Service {
     nonisolated var serviceID: String { "LocationService" }
 
     func initialize() async throws {
-        // Request "when in use" permission.
-        // Requires NSLocationWhenInUseUsageDescription in Info.plist.
-        manager.requestWhenInUseAuthorization()
+        // 權限已在 init 請求，這裡只需啟動更新
+        manager.startUpdatingLocation()
     }
 
     func shutdown() async {

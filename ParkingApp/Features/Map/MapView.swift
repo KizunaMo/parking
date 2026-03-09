@@ -116,10 +116,9 @@ struct MapLayer: View {
             // MapCompass             → 指南針（旋轉後才顯示）
             // MapScaleView           → 距離比例尺
             .mapControls {
-                MapUserLocationButton()
-                MapPitchToggle()
-                MapCompass()
-                MapScaleView()
+                MapUserLocationButton() // 定位箭頭
+                MapCompass()            // 指南針（旋轉後出現）
+                MapScaleView()          // 距離比例尺
             }
 
             // ── 長按地圖新增圖釘 ──────────────────────────────
@@ -144,8 +143,14 @@ struct SearchBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+            // 搜尋按鈕（點一下就搜尋，不用按 Return）
+            Button {
+                focused = false
+                Task { await viewModel.searchAddress() }
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(viewModel.searchQuery.isEmpty ? .secondary : .blue)
+            }
 
             TextField("搜尋地址或地點...", text: $viewModel.searchQuery)
                 .focused($focused)
@@ -218,31 +223,43 @@ struct SearchDropdown: View {
 }
 
 // MARK: - StylePickerButton（地圖樣式切換）
+// 顯示目前樣式，點一下可切換。
+// 三種樣式效果：
+//   平面       = 一般道路地圖（預設）
+//   衛星+道路  = 衛星照片 + 道路名稱疊加
+//   3D 地形    = 衛星照片 + 真實地形高度
 
 struct StylePickerButton: View {
 
     let viewModel: MapViewModel
     @State private var showPicker = false
 
+    // 每種樣式對應的 SF Symbol
+    private var icon: String {
+        switch viewModel.selectedStyle {
+        case .standard:  return "map"
+        case .hybrid:    return "globe.asia.australia.fill"
+        case .realistic: return "mountain.2.fill"
+        }
+    }
+
     var body: some View {
-        Button {
-            showPicker = true
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "map")
+        Button { showPicker = true } label: {
+            VStack(spacing: 2) {
+                Image(systemName: icon)
+                    .font(.system(size: 20))
                 Text(viewModel.selectedStyle.rawValue)
-                    .font(.caption.bold())
+                    .font(.system(size: 9, weight: .semibold))
             }
             .foregroundStyle(.blue)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.regularMaterial, in: Capsule())
-            .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+            .frame(width: 52, height: 52)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
         }
-        .confirmationDialog("地圖樣式", isPresented: $showPicker, titleVisibility: .visible) {
-            ForEach(MapStyleOption.allCases) { style in
-                Button(style.rawValue) { viewModel.setStyle(style) }
-            }
+        .confirmationDialog("切換地圖樣式", isPresented: $showPicker, titleVisibility: .visible) {
+            Button("🗺️ 平面（道路地圖）")     { viewModel.setStyle(.standard) }
+            Button("🛰️ 衛星 + 道路名稱")      { viewModel.setStyle(.hybrid) }
+            Button("🏔️ 3D 地形（衛星）")      { viewModel.setStyle(.realistic) }
             Button("取消", role: .cancel) {}
         }
     }
