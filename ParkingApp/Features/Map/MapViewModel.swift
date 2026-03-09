@@ -76,8 +76,15 @@ final class MapViewModel: BaseViewModel {
     // MARK: - 啟動
 
     func onAppear() async {
-        // 請求定位權限並開始更新
+        // 確保定位更新已啟動（權限在 LocationService.init 就已請求）
         locationService.startUpdating()
+
+        // 等最多 3 秒讓 GPS 拿到第一個定位
+        // 拿到後 .userLocation fallback 就會自動更新
+        for _ in 0..<6 {
+            try? await Task.sleep(for: .milliseconds(500))
+            if locationService.userLocation != nil { break }
+        }
     }
 
     // MARK: - 地圖樣式
