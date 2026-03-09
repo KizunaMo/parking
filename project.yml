@@ -31,7 +31,7 @@ targets:
         product: AMOKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.parkingapp.ParkingApp
+        PRODUCT_BUNDLE_IDENTIFIER: com.boquanmo.ParkingApp
         PRODUCT_NAME: ParkingApp
         SWIFT_VERSION: "6.0"
         ENABLE_STRICT_CONCURRENCY: complete
