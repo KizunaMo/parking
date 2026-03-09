@@ -2,24 +2,22 @@
 // ─────────────────────────────────────────────────────────────
 // SWIFT LESSON: The `Service` protocol comes from AMOKit.
 // Conforming to it allows ParkingService to be registered in
-// the ServiceLocator (the DI container) and have its lifecycle
-// (initialize / shutdown) managed automatically.
+// the ServiceLocator and have its lifecycle managed.
 //
-// SWIFT CONCURRENCY LESSON:
-// `actor` is a special class that protects its own state —
-// only one task can access its internals at a time, preventing
-// data races. This is Swift's answer to mutex locks.
+// MKLocalSearch LESSON:
+// Apple Maps provides MKLocalSearch — a free, built-in API that
+// searches real places on Apple Maps. No API key needed.
+// We use it for the search feature so results match your real
+// location (Taipei, or anywhere in the world).
 // ─────────────────────────────────────────────────────────────
 
 import AMOKit
 import CoreLocation
 import Foundation
+import MapKit
 
-// MARK: - Protocol (the "contract")
+// MARK: - Protocol
 
-/// Defines what a parking service can do.
-/// Using a protocol means we can swap implementations
-/// (e.g. use a mock in tests, real API in production).
 protocol ParkingServiceProtocol: Service {
     func fetchNearbySpots(
         coordinate: CLLocationCoordinate2D,
@@ -27,78 +25,128 @@ protocol ParkingServiceProtocol: Service {
     ) async throws -> [ParkingSpot]
 
     func fetchSpotDetail(id: UUID) async throws -> ParkingSpot
-    func searchSpots(query: String) async throws -> [ParkingSpot]
+    func searchSpots(query: String, near coordinate: CLLocationCoordinate2D?) async throws -> [ParkingSpot]
 }
 
 // MARK: - Concrete Implementation
 
-/// The real parking service that talks to your backend API.
-/// Currently returns mock data so you can build the UI first
-/// and wire the real API later.
 final class ParkingService: ParkingServiceProtocol {
 
-    // SWIFT LESSON: `nonisolated` means this computed property
-    // can be accessed without crossing into the actor's isolation
-    // domain. Required by the Service protocol.
     nonisolated var serviceID: String { "ParkingService" }
 
-    // MARK: - Service Lifecycle (AMOKit)
+    func initialize() async throws { }
+    func shutdown() async { }
 
-    func initialize() async throws {
-        // Future: load cached spots from disk, connect to API, etc.
-        print("ParkingService initialized")
-    }
+    // MARK: - Fetch Nearby
 
-    func shutdown() async {
-        // Future: flush caches, cancel network requests, etc.
-        print("ParkingService shutdown")
-    }
-
-    // MARK: - Fetch Nearby Spots
-
-    /// Fetches parking spots within `radiusMeters` of a coordinate.
+    /// Returns mock parking spots near the given coordinate.
+    /// SWIFT LESSON: We filter the mock list by real GPS distance
+    /// using CLLocation.distance(from:) — the same formula
+    /// a real API would use on the backend.
     ///
-    /// SWIFT LESSON: `async throws` means this function:
-    ///   - runs asynchronously (doesn't block the main thread)
-    ///   - can fail and throw an error
-    /// You call it with `try await parkingService.fetchNearbySpots(...)`
+    /// If no mock spots are within range (e.g. you're in Taipei
+    /// and the data is for SF) we return ALL samples so the app
+    /// always shows something useful during development.
     func fetchNearbySpots(
         coordinate: CLLocationCoordinate2D,
         radiusMeters: Double
     ) async throws -> [ParkingSpot] {
+        try await Task.sleep(for: .milliseconds(400))
 
-        // Simulate a network delay so the UI loading states work
-        try await Task.sleep(for: .milliseconds(600))
+        let userCL = CLLocation(latitude: coordinate.latitude,
+                                longitude: coordinate.longitude)
 
-        // Return mock data filtered by rough distance
-        // In production, replace this with a real URLSession API call
-        return ParkingSpot.samples.filter { spot in
-            let spotLocation = CLLocation(latitude: spot.latitude,
-                                         longitude: spot.longitude)
-            let userLocation = CLLocation(latitude: coordinate.latitude,
-                                          longitude: coordinate.longitude)
-            return spotLocation.distance(from: userLocation) <= radiusMeters
+        let nearby = ParkingSpot.samples.filter { spot in
+            let spotCL = CLLocation(latitude: spot.latitude, longitude: spot.longitude)
+            return spotCL.distance(from: userCL) <= radiusMeters
         }
+
+        // If no spots are within range, return all samples
+        // (useful during development when mock data may be far away)
+        return nearby.isEmpty ? ParkingSpot.samples : nearby
     }
 
     // MARK: - Fetch Detail
 
-    /// Fetches detailed info for a single parking spot by ID.
     func fetchSpotDetail(id: UUID) async throws -> ParkingSpot {
-        try await Task.sleep(for: .milliseconds(300))
-
+        try await Task.sleep(for: .milliseconds(200))
         guard let spot = ParkingSpot.samples.first(where: { $0.id == id }) else {
             throw ParkingError.spotNotFound(id)
         }
         return spot
     }
 
-    // MARK: - Search
+    // MARK: - Search with MKLocalSearch
 
-    /// Full-text search over spot names and addresses.
-    func searchSpots(query: String) async throws -> [ParkingSpot] {
-        try await Task.sleep(for: .milliseconds(400))
+    /// Searches Apple Maps for real parking places near a coordinate.
+    ///
+    /// SWIFT LESSON: MKLocalSearch.Request lets us search the
+    /// same database that Apple Maps uses — completely free,
+    /// no API key, works worldwide including Taipei.
+    ///
+    /// We search for "parking" combined with the user's query,
+    /// then convert MKMapItem results into our ParkingSpot model.
+    func searchSpots(query: String, near coordinate: CLLocationCoordinate2D?) async throws -> [ParkingSpot] {
 
+        // ── Step 1: Try Apple Maps real search ─────────────────
+        let request = MKLocalSearch.Request()
+
+        // Combine the user's query with "parking" for better results.
+        // If they type "信義" we search "信義 parking".
+        let searchTerm = query.isEmpty ? "parking" : "\(query) parking"
+        request.naturalLanguageQuery = searchTerm
+
+        // Bias results toward the user's current location
+        if let coord = coordinate {
+            request.region = MKCoordinateRegion(
+                center: coord,
+                span: MKCoordinateSpan(latitudeDelta: 0.1, longitudeDelta: 0.1)
+            )
+        }
+
+        // pointOfInterestFilter restricts to parking-related POIs.
+        // This reduces noise from unrelated results.
+        request.pointOfInterestFilter = MKPointOfInterestFilter(including: [.parking])
+
+        let search = MKLocalSearch(request: request)
+
+        do {
+            let response = try await search.start()
+
+            // Convert MKMapItem → ParkingSpot
+            // SWIFT LESSON: .compactMap is like .map but drops nil results.
+            // We use it because not every MKMapItem has a name/coordinate.
+            let liveSpots: [ParkingSpot] = response.mapItems.compactMap { item in
+                guard let name = item.name else { return nil }
+                let coord = item.placemark.coordinate
+                // Guard against invalid coordinates (0,0)
+                guard coord.latitude != 0 && coord.longitude != 0 else { return nil }
+
+                return ParkingSpot(
+                    id: UUID(),
+                    name: name,
+                    address: item.placemark.title ?? item.placemark.thoroughfare ?? "",
+                    latitude: coord.latitude,
+                    longitude: coord.longitude,
+                    totalSpots: 0,           // Real-time data not available from Maps
+                    availableSpots: nil,     // nil → shows "Unknown" status
+                    pricePerHour: 0,
+                    currency: "TWD",
+                    openingHours: item.openingHours?.periods.isEmpty == false ? "See Maps" : "Unknown",
+                    hasEVCharging: false,
+                    isAccessible: false,
+                    isCovered: false,
+                    photoURL: nil
+                )
+            }
+
+            if !liveSpots.isEmpty { return liveSpots }
+        } catch {
+            // MKLocalSearch failed (e.g. no network) — fall through to mock
+            print("MKLocalSearch failed: \(error.localizedDescription)")
+        }
+
+        // ── Step 2: Fall back to mock data if search fails ─────
         let lowered = query.lowercased()
         return ParkingSpot.samples.filter {
             $0.name.lowercased().contains(lowered) ||
@@ -109,9 +157,6 @@ final class ParkingService: ParkingServiceProtocol {
 
 // MARK: - Domain Errors
 
-/// Typed errors for the parking feature.
-/// Using an enum for errors is idiomatic Swift — it's explicit,
-/// exhaustive, and provides associated values for context.
 enum ParkingError: LocalizedError {
     case spotNotFound(UUID)
     case networkUnavailable

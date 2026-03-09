@@ -17,112 +17,54 @@ import MapKit
 // MARK: - Availability Status
 
 /// Represents how many spots are free in a parking lot.
-/// Using an enum guarantees we never have an invalid state
-/// (e.g. a string typo like "availabel").
 enum AvailabilityStatus: String, Codable, Sendable {
-    case available     // Some spots are free
-    case limited       // < 10 spots remaining
-    case full          // No spots available
-    case unknown       // We don't have real-time data
+    case available
+    case limited
+    case full
+    case unknown
 
-    // A human-readable label used in the UI
     var label: String {
         switch self {
         case .available: return "Available"
         case .limited:   return "Limited"
-        case .full:       return "Full"
+        case .full:      return "Full"
         case .unknown:   return "Unknown"
-        }
-    }
-
-    // Color name from our asset catalog (or system colors)
-    var colorName: String {
-        switch self {
-        case .available: return "StatusGreen"
-        case .limited:   return "StatusOrange"
-        case .full:       return "StatusRed"
-        case .unknown:   return "StatusGray"
         }
     }
 }
 
 // MARK: - Parking Spot Model
 
-/// The core data model for a single parking location.
-///
-/// `Identifiable` — gives every spot a unique `id` so
-///   SwiftUI's `ForEach` can track them efficiently.
-/// `Codable`      — enables JSON encode/decode (for API or cache).
-/// `Sendable`     — safe to pass across Swift concurrency
-///   boundaries (between actors / async tasks).
-/// `Equatable`    — lets us compare two spots with `==`.
 struct ParkingSpot: Identifiable, Codable, Sendable, Equatable {
 
-    // MARK: Properties
-
-    /// Unique identifier. Using UUID ensures no two spots
-    /// accidentally share the same ID.
     let id: UUID
-
-    /// Display name shown on the map pin and detail sheet.
     let name: String
-
-    /// Street address for display.
     let address: String
-
-    /// GPS latitude (north-south position on Earth).
     let latitude: Double
-
-    /// GPS longitude (east-west position on Earth).
     let longitude: Double
-
-    /// Total number of parking spots in this facility.
     let totalSpots: Int
-
-    /// How many spots are currently free (nil if unknown).
     let availableSpots: Int?
-
-    /// Cost per hour in the local currency.
     let pricePerHour: Double
-
-    /// Currency code, e.g. "USD", "EUR", "TWD".
     let currency: String
-
-    /// Opening hours as a human-readable string.
     let openingHours: String
-
-    /// Whether the spot has EV charging stations.
     let hasEVCharging: Bool
-
-    /// Whether the facility is wheelchair accessible.
     let isAccessible: Bool
-
-    /// Whether the facility is covered / indoors.
     let isCovered: Bool
-
-    /// URL string for a photo of the facility (optional).
     let photoURL: String?
 
-    /// Real-time availability derived from availableSpots.
     var availabilityStatus: AvailabilityStatus {
         guard let available = availableSpots else { return .unknown }
         switch available {
-        case 0:             return .full
-        case 1...10:        return .limited
-        default:            return .available
+        case 0:      return .full
+        case 1...10: return .limited
+        default:     return .available
         }
     }
 
-    // MARK: - Computed Helpers
-
-    /// A CLLocationCoordinate2D for use with MapKit APIs.
-    /// `CLLocationCoordinate2D` is the standard Apple type for
-    /// a GPS coordinate (latitude + longitude pair).
     var coordinate: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
     }
 
-    /// Formatted price string, e.g. "USD 2.50 / hr"
     var formattedPrice: String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
@@ -132,32 +74,56 @@ struct ParkingSpot: Identifiable, Codable, Sendable, Equatable {
         return "\(currency) \(amount) / hr"
     }
 
-    // MARK: - Equatable
-
-    // Two spots are equal if they share the same UUID.
     static func == (lhs: ParkingSpot, rhs: ParkingSpot) -> Bool {
         lhs.id == rhs.id
     }
 }
 
+// MARK: - Custom Map Pin
+// SWIFT LESSON: This is a separate model for user-dropped pins.
+// We keep it separate from ParkingSpot so the two concepts
+// stay clean — a ParkingSpot is data from a backend,
+// a CustomPin is something the user created themselves.
+
+struct CustomPin: Identifiable, Codable, Sendable, Equatable {
+    let id: UUID
+    var latitude: Double
+    var longitude: Double
+    var title: String
+    var note: String
+
+    var coordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    init(id: UUID = UUID(), coordinate: CLLocationCoordinate2D, title: String = "My Pin", note: String = "") {
+        self.id = id
+        self.latitude = coordinate.latitude
+        self.longitude = coordinate.longitude
+        self.title = title
+        self.note = note
+    }
+}
+
 // MARK: - Sample / Mock Data
+// SWIFT LESSON: We use Taipei coordinates so the app shows
+// real-looking data when you test it locally.
+// When a real API is connected, replace `samples` with live data.
 
 extension ParkingSpot {
 
-    /// Sample data used in SwiftUI Previews and unit tests.
-    /// Previews let you see the UI in Xcode without running
-    /// the simulator — super useful during development!
     static let samples: [ParkingSpot] = [
+        // ── Taipei spots ──────────────────────────────────────
         ParkingSpot(
             id: UUID(),
-            name: "Central Parking Garage",
-            address: "123 Main St, San Francisco, CA",
-            latitude: 37.7749,
-            longitude: -122.4194,
-            totalSpots: 200,
-            availableSpots: 45,
-            pricePerHour: 3.50,
-            currency: "USD",
+            name: "台北市立停車場 信義",
+            address: "台北市信義區松高路1號",
+            latitude: 25.0358,
+            longitude: 121.5674,
+            totalSpots: 300,
+            availableSpots: 82,
+            pricePerHour: 30,
+            currency: "TWD",
             openingHours: "24/7",
             hasEVCharging: true,
             isAccessible: true,
@@ -166,15 +132,15 @@ extension ParkingSpot {
         ),
         ParkingSpot(
             id: UUID(),
-            name: "Mission District Lot",
-            address: "456 Valencia St, San Francisco, CA",
-            latitude: 37.7636,
-            longitude: -122.4214,
-            totalSpots: 80,
-            availableSpots: 5,
-            pricePerHour: 2.00,
-            currency: "USD",
-            openingHours: "6 AM – 10 PM",
+            name: "大安森林公園停車場",
+            address: "台北市大安區新生南路二段1號",
+            latitude: 25.0296,
+            longitude: 121.5353,
+            totalSpots: 120,
+            availableSpots: 7,
+            pricePerHour: 20,
+            currency: "TWD",
+            openingHours: "6:00 – 22:00",
             hasEVCharging: false,
             isAccessible: true,
             isCovered: false,
@@ -182,18 +148,50 @@ extension ParkingSpot {
         ),
         ParkingSpot(
             id: UUID(),
-            name: "SoMa Underground",
-            address: "789 Folsom St, San Francisco, CA",
-            latitude: 37.7785,
-            longitude: -122.4056,
-            totalSpots: 150,
+            name: "西門町地下停車場",
+            address: "台北市萬華區中華路一段174號",
+            latitude: 25.0424,
+            longitude: 121.5079,
+            totalSpots: 200,
             availableSpots: 0,
-            pricePerHour: 5.00,
-            currency: "USD",
-            openingHours: "Mon–Fri 7 AM – 8 PM",
+            pricePerHour: 40,
+            currency: "TWD",
+            openingHours: "24/7",
             hasEVCharging: true,
             isAccessible: true,
             isCovered: true,
+            photoURL: nil
+        ),
+        ParkingSpot(
+            id: UUID(),
+            name: "台北車站停車場",
+            address: "台北市中正區忠孝西路一段49號",
+            latitude: 25.0478,
+            longitude: 121.5170,
+            totalSpots: 450,
+            availableSpots: 134,
+            pricePerHour: 50,
+            currency: "TWD",
+            openingHours: "24/7",
+            hasEVCharging: true,
+            isAccessible: true,
+            isCovered: true,
+            photoURL: nil
+        ),
+        ParkingSpot(
+            id: UUID(),
+            name: "南京東路停車場",
+            address: "台北市中山區南京東路二段100號",
+            latitude: 25.0524,
+            longitude: 121.5339,
+            totalSpots: 90,
+            availableSpots: 22,
+            pricePerHour: 35,
+            currency: "TWD",
+            openingHours: "7:00 – 23:00",
+            hasEVCharging: false,
+            isAccessible: true,
+            isCovered: false,
             photoURL: nil
         )
     ]

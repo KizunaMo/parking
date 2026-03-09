@@ -92,7 +92,7 @@ struct SearchView: View {
         searchError = nil
         defer { isLoading = false }
         do {
-            results = try await service.searchSpots(query: query)
+            results = try await service.searchSpots(query: query, near: nil)
         } catch {
             searchError = error
         }
