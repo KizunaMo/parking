@@ -1,32 +1,52 @@
 // MapView.swift
 // ─────────────────────────────────────────────────────────────
-// SWIFT LESSON: SwiftUI views are composable — we break the
-// screen into small, focused structs and combine them.
+// ARCHITECTURE LESSON:
+// MapView is a "thin" view — it only lays out UI and wires
+// user actions to the ViewModel. All logic lives in MapViewModel.
 //
-// New features added:
-//   - Long-press anywhere on the map to drop a custom pin
-//   - Custom pins have a title + note, and are persisted
-//   - "My Location" button pulses and centers on your GPS
-//   - MKLocalSearch powers the search bar (real Apple Maps data)
+// Structure of this file:
+//   1. MapView          — the full screen (search + map + controls)
+//   2. ParkingMapLayer  — just the Map + annotations + long-press
+//   3. SearchBarView    — the floating search input
+//   4. LoadingOverlay   — semi-transparent spinner
+//   5. ErrorBanner      — red error toast
+//
+// Each section is separated by // MARK: comments so you can
+// jump between them quickly in Xcode (use the jump bar at top).
+//
+// NEW iOS 17 MapKit API:
+// We now use Map(position:) with MapReader instead of the old
+// Map(coordinateRegion:annotationItems:) API. Benefits:
+//   ✅ Fully interactive — pan, zoom, rotate work naturally
+//   ✅ Annotation{} closure syntax — cleaner code
+//   ✅ Long-press gives us the real map coordinate directly
+//   ✅ Better performance with many annotations
 // ─────────────────────────────────────────────────────────────
 
 import MapKit
 import SwiftUI
 
-// MARK: - Main Map View
+// MARK: - Map View (Main Screen)
 
 struct MapView: View {
 
+    // SWIFT LESSON: @State creates this ViewModel once and keeps
+    // it alive for the entire time MapView is on screen.
+    // When the ViewModel's @Observable properties change,
+    // only the parts of the View that READ those properties
+    // are re-rendered — very efficient.
     @State private var viewModel = MapViewModel()
 
     var body: some View {
+        // SWIFT LESSON: ZStack layers views on top of each other.
+        // The first child is at the bottom, last child is on top.
         ZStack(alignment: .top) {
 
-            // ── Layer 1: The Map ────────────────────────────
-            ParkingMapContent(viewModel: viewModel)
-                .ignoresSafeArea()
+            // ── Layer 1 (bottom): The interactive map ────────
+            ParkingMapLayer(viewModel: viewModel)
+                .ignoresSafeArea() // extend under status bar + home indicator
 
-            // ── Layer 2: Search bar ─────────────────────────
+            // ── Layer 2: Floating search bar ─────────────────
             VStack(spacing: 0) {
                 SearchBarView(
                     query: $viewModel.searchQuery,
@@ -37,23 +57,30 @@ struct MapView: View {
                 Spacer()
             }
 
-            // ── Layer 3: Floating control buttons ───────────
+            // ── Layer 3 (top): Floating control buttons ──────
             VStack {
                 Spacer()
                 MapControlsView(viewModel: viewModel)
-                    .padding(.bottom, 16)
+                    .padding(.bottom, 24)
             }
         }
+
+        // ── Lifecycle ─────────────────────────────────────────
+        // .task runs when the view appears and is automatically
+        // cancelled if the view disappears (e.g. tab switch).
         .task { await viewModel.onAppear() }
 
-        // Detail sheet for tapped parking spots
+        // ── Sheets ────────────────────────────────────────────
+        // SWIFT LESSON: `.sheet(item:)` shows a sheet when the
+        // bound value is non-nil and dismisses it when set to nil.
+        // This is cleaner than managing a separate Bool flag.
+
         .sheet(item: $viewModel.selectedSpot) { spot in
             ParkingDetailView(spot: spot)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
 
-        // Sheet for adding a new custom pin (long-press)
         .sheet(isPresented: $viewModel.isAddingPin) {
             AddPinSheet { title, note in
                 viewModel.addPin(title: title, note: note)
@@ -62,10 +89,8 @@ struct MapView: View {
                 viewModel.pendingPinCoordinate = nil
             }
             .presentationDetents([.medium])
-            .presentationDragIndicator(.visible)
         }
 
-        // Sheet for editing an existing custom pin
         .sheet(item: $viewModel.editingPin) { pin in
             EditPinSheet(pin: pin) { updated in
                 viewModel.updatePin(updated)
@@ -73,11 +98,13 @@ struct MapView: View {
                 viewModel.deletePin(pin)
             }
             .presentationDetents([.medium])
-            .presentationDragIndicator(.visible)
         }
 
+        // ── Overlays ──────────────────────────────────────────
         .overlay {
-            if viewModel.isLoading { LoadingOverlay() }
+            if viewModel.isLoading {
+                LoadingOverlay()
+            }
         }
         .overlay(alignment: .top) {
             if let error = viewModel.error {
@@ -87,321 +114,98 @@ struct MapView: View {
             }
         }
         .animation(.easeInOut, value: viewModel.error != nil)
+
+        // ── Navigation ────────────────────────────────────────
         .navigationTitle("Find Parking")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
 
-// MARK: - Map Content
+// MARK: - Map Layer
 
-struct ParkingMapContent: View {
+/// Renders the interactive map with all annotations and handles
+/// long-press to drop custom pins.
+///
+/// Separated from MapView so the map code stays focused.
+struct ParkingMapLayer: View {
 
+    // SWIFT LESSON: @Bindable lets us create $ bindings to an
+    // @Observable class. We need this for Map(position: $...).
     @Bindable var viewModel: MapViewModel
 
     var body: some View {
-        // SWIFT LESSON: We layer two MapAnnotation types:
-        //   1. ParkingPin  — spots from ParkingService
-        //   2. CustomPinView — pins dropped by the user
-        //
-        // Because Map(coordinateRegion:annotationItems:) only accepts
-        // ONE annotationItems array, we combine both lists into a
-        // single array using a wrapper enum. Each case carries its
-        // own data and renders a different view.
-        Map(coordinateRegion: $viewModel.region,
-            showsUserLocation: true,
-            annotationItems: viewModel.allAnnotations) { annotation in
-            MapAnnotation(coordinate: annotation.coordinate) {
-                switch annotation.kind {
-                case .parking(let spot):
-                    ParkingPin(
-                        status: spot.availabilityStatus,
-                        isSelected: viewModel.selectedSpot?.id == spot.id
-                    )
-                    .onTapGesture { viewModel.selectSpot(spot) }
+        // SWIFT LESSON: MapReader gives us a `proxy` object.
+        // proxy.convert(point, from: .local) turns a screen
+        // CGPoint into a real CLLocationCoordinate2D — this is
+        // how we get the map coordinate from a long-press.
+        MapReader { proxy in
+            Map(position: $viewModel.cameraPosition) {
 
-                case .custom(let pin):
-                    CustomPinView(pin: pin)
-                        .onTapGesture { viewModel.editPin(pin) }
-                }
-            }
-        }
-        // SWIFT LESSON: LongPressGesture detects a press held for
-        // `minimumDuration` seconds. We combine it with a
-        // DragGesture(minimumDistance: 0) to also capture the
-        // screen position of the press.
-        //
-        // Note: MapKit doesn't expose the tapped coordinate directly
-        // from a gesture, so we convert the screen point to a map
-        // coordinate using UIKit's MKMapView underneath. Since we
-        // can't access that directly in SwiftUI, we use the current
-        // map region centre + an offset calculation as an approximation.
-        // For a production app, use UIViewRepresentable to wrap MKMapView.
-        .overlay(
-            LongPressOverlay { screenPoint, size in
-                let coord = screenPointToCoordinate(
-                    screenPoint, size: size, region: viewModel.region
-                )
-                viewModel.handleLongPress(at: coord)
-            }
-        )
-    }
+                // ── User location blue dot ───────────────────
+                UserAnnotation()
 
-    /// Converts a screen tap point to a map coordinate.
-    /// SWIFT LESSON: We divide the screen into a grid based on the
-    /// map's visible region span, then offset from the centre.
-    private func screenPointToCoordinate(
-        _ point: CGPoint,
-        size: CGSize,
-        region: MKCoordinateRegion
-    ) -> CLLocationCoordinate2D {
-        let latPerPixel  = region.span.latitudeDelta  / size.height
-        let lonPerPixel  = region.span.longitudeDelta / size.width
-        let lat = region.center.latitude  - (point.y - size.height / 2) * latPerPixel
-        let lon = region.center.longitude + (point.x - size.width  / 2) * lonPerPixel
-        return CLLocationCoordinate2D(latitude: lat, longitude: lon)
-    }
-}
-
-// MARK: - Combined Annotation Model
-// SWIFT LESSON: An enum with associated values is perfect here.
-// One array can hold both types, each carrying its own data.
-
-extension MapViewModel {
-    struct MapAnnotationItem: Identifiable {
-        let id: String
-        let coordinate: CLLocationCoordinate2D
-        let kind: Kind
-
-        enum Kind {
-            case parking(ParkingSpot)
-            case custom(CustomPin)
-        }
-    }
-
-    var allAnnotations: [MapAnnotationItem] {
-        let parkingItems = spots.map {
-            MapAnnotationItem(id: "p-\($0.id)", coordinate: $0.coordinate, kind: .parking($0))
-        }
-        let customItems = customPins.map {
-            MapAnnotationItem(id: "c-\($0.id)", coordinate: $0.coordinate, kind: .custom($0))
-        }
-        return parkingItems + customItems
-    }
-}
-
-// MARK: - Long Press Overlay
-// SWIFT LESSON: We use a transparent UIViewRepresentable-free
-// approach: a clear Color overlay with a simultaneous LongPressGesture
-// + a GeometryReader to get the view size for coordinate math.
-
-struct LongPressOverlay: View {
-    let onLongPress: (CGPoint, CGSize) -> Void
-
-    @State private var pressLocation: CGPoint = .zero
-
-    var body: some View {
-        GeometryReader { geo in
-            Color.clear
-                .contentShape(Rectangle())
-                .simultaneousGesture(
-                    // SWIFT LESSON: DragGesture(minimumDistance: 0) fires
-                    // immediately on touch, giving us the finger position.
-                    // We pair it with a long press via .simultaneously.
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            pressLocation = value.location
+                // ── Parking spot pins ────────────────────────
+                // SWIFT LESSON: ForEach inside Map{} creates one
+                // Annotation per item. Each Annotation needs a
+                // unique `anchor` point (where the pin "points to").
+                ForEach(viewModel.spots) { spot in
+                    Annotation(spot.name, coordinate: spot.coordinate, anchor: .bottom) {
+                        ParkingPin(
+                            status: spot.availabilityStatus,
+                            isSelected: viewModel.selectedSpot?.id == spot.id
+                        )
+                        .onTapGesture {
+                            viewModel.selectSpot(spot)
                         }
-                )
-                .simultaneousGesture(
-                    LongPressGesture(minimumDuration: 0.6)
-                        .onEnded { _ in
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            onLongPress(pressLocation, geo.size)
-                        }
-                )
-        }
-    }
-}
-
-// MARK: - Parking Pin
-
-struct ParkingPin: View {
-    let status: AvailabilityStatus
-    let isSelected: Bool
-
-    private var pinColor: Color {
-        switch status {
-        case .available: return .green
-        case .limited:   return .orange
-        case .full:      return .red
-        case .unknown:   return .gray
-        }
-    }
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(pinColor.opacity(0.3))
-                .frame(width: isSelected ? 48 : 36, height: isSelected ? 48 : 36)
-            Circle()
-                .fill(pinColor)
-                .frame(width: isSelected ? 32 : 24, height: isSelected ? 32 : 24)
-            Image(systemName: "p.circle.fill")
-                .font(.system(size: isSelected ? 16 : 12))
-                .foregroundStyle(.white)
-        }
-        .animation(.spring(response: 0.3), value: isSelected)
-    }
-}
-
-// MARK: - Custom Pin View
-// SWIFT LESSON: The @State `isPulsing` drives a repeating scale
-// animation — this makes the pin feel "alive" on the map.
-
-struct CustomPinView: View {
-    let pin: CustomPin
-    @State private var isPulsing = false
-
-    var body: some View {
-        VStack(spacing: 2) {
-            ZStack {
-                // Pulsing ring behind the pin
-                Circle()
-                    .fill(Color.purple.opacity(0.2))
-                    .frame(width: 40, height: 40)
-                    .scaleEffect(isPulsing ? 1.3 : 1.0)
-                    .animation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true),
-                               value: isPulsing)
-
-                Circle()
-                    .fill(Color.purple)
-                    .frame(width: 28, height: 28)
-
-                Image(systemName: "mappin")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
-            }
-
-            // Small label below the pin showing its title
-            Text(pin.title)
-                .font(.caption2.bold())
-                .foregroundStyle(.white)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Color.purple, in: Capsule())
-                .lineLimit(1)
-        }
-        .onAppear { isPulsing = true }
-    }
-}
-
-// MARK: - Add Pin Sheet
-
-struct AddPinSheet: View {
-    let onSave: (String, String) -> Void
-    let onCancel: () -> Void
-
-    @State private var title = ""
-    @State private var note  = ""
-    @FocusState private var titleFocused: Bool
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Pin Details") {
-                    // SWIFT LESSON: TextField bound to @State var
-                    // updates the string every keystroke.
-                    TextField("Title (e.g. My Parking Spot)", text: $title)
-                        .focused($titleFocused)
-                    TextField("Note (optional)", text: $note, axis: .vertical)
-                        .lineLimit(3...5)
+                    }
                 }
 
-                Section {
-                    // Info explaining what this pin is
-                    Label("Long-press anywhere on the map to drop a pin.", systemImage: "info.circle")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("Add Pin")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        onSave(title.isEmpty ? "My Pin" : title, note)
+                // ── User's custom pins ───────────────────────
+                ForEach(viewModel.customPins) { pin in
+                    Annotation(pin.title, coordinate: pin.coordinate, anchor: .bottom) {
+                        CustomPinView(pin: pin)
+                            .onTapGesture {
+                                viewModel.editPin(pin)
+                            }
                     }
                 }
             }
-            .onAppear { titleFocused = true }
-        }
-    }
-}
+            // Map style — standard is the familiar Apple Maps look.
+            // You can switch to .hybrid (satellite + roads) or
+            // .imagery (pure satellite) easily here.
+            .mapStyle(.standard)
 
-// MARK: - Edit Pin Sheet
+            // Show the compass and scale ruler on the map
+            .mapControls {
+                MapCompass()
+                MapScaleView()
+            }
 
-struct EditPinSheet: View {
-    let pin: CustomPin
-    let onSave: (CustomPin) -> Void
-    let onDelete: () -> Void
+            // ── Long-press to drop a pin ─────────────────────
+            // SWIFT LESSON: We combine two gestures:
+            //   DragGesture(minimumDistance: 0) — captures the
+            //     finger position the moment it touches the screen.
+            //   LongPressGesture — fires after holding 0.6 seconds.
+            // `.simultaneously` means both run at the same time.
+            // We save the finger position in `tapLocation` and use
+            // it when the long press fires.
+            .gesture(
+                LongPressGesture(minimumDuration: 0.6)
+                    .simultaneously(with: DragGesture(minimumDistance: 0))
+                    .onEnded { value in
+                        // value.second is the DragGesture's value
+                        guard let dragValue = value.second else { return }
 
-    @State private var title: String
-    @State private var note: String
-    @State private var showDeleteConfirm = false
+                        // Convert screen point → map coordinate
+                        guard let coord = proxy.convert(
+                            dragValue.startLocation, from: .local
+                        ) else { return }
 
-    init(pin: CustomPin, onSave: @escaping (CustomPin) -> Void, onDelete: @escaping () -> Void) {
-        self.pin = pin
-        self.onSave = onSave
-        self.onDelete = onDelete
-        _title = State(initialValue: pin.title)
-        _note  = State(initialValue: pin.note)
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Pin Details") {
-                    TextField("Title", text: $title)
-                    TextField("Note", text: $note, axis: .vertical)
-                        .lineLimit(3...5)
-                }
-
-                Section {
-                    Button(role: .destructive) {
-                        showDeleteConfirm = true
-                    } label: {
-                        Label("Delete Pin", systemImage: "trash")
+                        // Haptic feedback so user knows the press registered
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        viewModel.handleLongPress(at: coord)
                     }
-                }
-            }
-            .navigationTitle("Edit Pin")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        var updated = pin
-                        // SWIFT LESSON: `var updated = pin` makes a copy
-                        // of the struct so we can mutate it safely.
-                        // We then pass it back via the onSave callback.
-                        // CustomPin is a struct (value type), so this is safe.
-                        onSave(CustomPin(
-                            id: pin.id,
-                            coordinate: pin.coordinate,
-                            title: title.isEmpty ? "My Pin" : title,
-                            note: note
-                        ))
-                    }
-                }
-            }
-            .confirmationDialog("Delete this pin?",
-                                isPresented: $showDeleteConfirm,
-                                titleVisibility: .visible) {
-                Button("Delete", role: .destructive, action: onDelete)
-                Button("Cancel", role: .cancel) { }
-            }
+            )
         }
     }
 }
@@ -413,13 +217,15 @@ struct SearchBarView: View {
     var onSearch: () -> Void
 
     var body: some View {
-        HStack {
+        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
-            TextField("Search parking near you...", text: $query)
+
+            TextField("Search parking near you…", text: $query)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
                 .onSubmit { onSearch() }
+
             if !query.isEmpty {
                 Button {
                     query = ""
@@ -437,65 +243,27 @@ struct SearchBarView: View {
     }
 }
 
-// MARK: - Map Controls
-
-struct MapControlsView: View {
-    let viewModel: MapViewModel
-
-    var body: some View {
-        HStack(spacing: 12) {
-            // Center on user location
-            MapControlButton(icon: "location.fill", color: .blue) {
-                viewModel.centerOnUser()
-            }
-            // Refresh nearby spots
-            MapControlButton(icon: "arrow.clockwise", color: .blue) {
-                Task { await viewModel.loadNearbySpots() }
-            }
-            // Hint label for long-press feature
-            Text("Long-press map\nto add a pin")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        }
-    }
-}
-
-struct MapControlButton: View {
-    let icon: String
-    let color: Color
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(color)
-                .frame(width: 44, height: 44)
-                .background(.regularMaterial, in: Circle())
-                .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
-        }
-    }
-}
-
-// MARK: - Overlays
+// MARK: - Loading Overlay
 
 struct LoadingOverlay: View {
     var body: some View {
         ZStack {
-            Color.black.opacity(0.2).ignoresSafeArea()
-            ProgressView("Loading parking...")
+            // Semi-transparent backdrop dims the map
+            Color.black.opacity(0.15)
+                .ignoresSafeArea()
+
+            ProgressView("Loading parking…")
                 .padding(20)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
         }
     }
 }
 
+// MARK: - Error Banner
+
 struct ErrorBanner: View {
     let message: String
+
     var body: some View {
         Text(message)
             .font(.subheadline)

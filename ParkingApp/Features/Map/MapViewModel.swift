@@ -1,8 +1,14 @@
 // MapViewModel.swift
 // ─────────────────────────────────────────────────────────────
-// SWIFT LESSON: The ViewModel is the "brain" between the View
-// and the Services. It holds all state the View needs and
-// exposes functions the View calls in response to user actions.
+// ARCHITECTURE LESSON:
+// The ViewModel is the "brain" of a screen. It holds all the
+// state the View needs to render, and all the functions the
+// View calls when the user does something.
+//
+// Rule: The View NEVER fetches data or makes decisions.
+//       The ViewModel NEVER builds UI (no SwiftUI code here).
+//
+// This separation makes both sides easy to test and change.
 // ─────────────────────────────────────────────────────────────
 
 import AMOKit
@@ -15,43 +21,46 @@ import Foundation
 @MainActor
 final class MapViewModel: BaseViewModel {
 
-    // MARK: - Map State
+    // ─────────────────────────────────────────────────────────
+    // SWIFT LESSON: @Observable (from Observation framework)
+    // means SwiftUI automatically watches WHICH properties a
+    // view reads, and only re-renders that view when those
+    // specific properties change. Much more efficient than the
+    // old @Published/@ObservedObject pattern.
+    // ─────────────────────────────────────────────────────────
 
-    /// Parking spots loaded from the service.
+    // MARK: - Map Camera
+    // SWIFT LESSON: MapCameraPosition is the iOS 17+ way to
+    // control where the map is looking. It replaces the old
+    // MKCoordinateRegion binding approach.
+    // .automatic lets the map decide its own position initially.
+    var cameraPosition: MapCameraPosition = .automatic
+
+    // MARK: - Parking Data
     private(set) var spots: [ParkingSpot] = []
-
-    /// The currently selected spot (drives the detail sheet).
     var selectedSpot: ParkingSpot?
 
-    /// User-dropped custom pins (persisted in UserDefaults).
+    // MARK: - Custom Pins
     private(set) var customPins: [CustomPin] = []
-
-    /// The pin being edited (drives the edit sheet).
     var editingPin: CustomPin?
 
-    /// Controls the "add pin" sheet when user long-presses.
+    // Controls showing the "Add Pin" sheet
     var pendingPinCoordinate: CLLocationCoordinate2D?
     var isAddingPin = false
 
-    /// The map's current visible region.
-    var region = MKCoordinateRegion(
-        center: CLLocationCoordinate2D(latitude: 25.0478, longitude: 121.5170), // Taipei default
-        span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
-    )
-
-    /// Search query typed by the user.
+    // MARK: - Search
     var searchQuery = ""
 
-    /// Whether we have already moved the map to the user's GPS location.
+    // MARK: - Private state
     private var hasCenteredOnUser = false
+    private let pinsStorageKey = "custom_pins_v1"
 
-    // MARK: - Private Dependencies
-
+    // MARK: - Dependencies
+    // SWIFT LESSON: We inject dependencies through init parameters.
+    // Default values mean callers don't need to pass anything,
+    // but tests can inject mock versions easily.
     private let parkingService: ParkingServiceProtocol
     private let locationService: LocationService
-
-    // UserDefaults key for persisting custom pins between app launches.
-    private let pinsKey = "custom_pins"
 
     // MARK: - Init
 
@@ -67,55 +76,63 @@ final class MapViewModel: BaseViewModel {
 
     // MARK: - Lifecycle
 
-    /// Called when the map view appears.
+    /// Call this when the map screen appears.
     func onAppear() async {
         locationService.startUpdating()
         await loadNearbySpots()
-        // Wait briefly for GPS to arrive, then auto-center once.
-        // SWIFT LESSON: Task.sleep suspends without blocking the thread.
-        try? await Task.sleep(for: .seconds(2))
+        // Give GPS a moment to get a fix, then auto-center once.
+        try? await Task.sleep(for: .seconds(1))
         autoCenterIfNeeded()
     }
 
-    // MARK: - Location
+    // MARK: - Location Actions
 
-    /// Centers the map on the user's current GPS position.
+    /// Move the camera to the user's current GPS position.
     /// Called by the "My Location" button.
     func centerOnUser() {
         guard let coord = locationService.userLocation else { return }
-        region = MKCoordinateRegion(
+        cameraPosition = .region(MKCoordinateRegion(
             center: coord,
             span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
-        )
+        ))
     }
 
-    /// Automatically center once when the first GPS fix arrives.
-    /// SWIFT LESSON: We use a `hasCenteredOnUser` flag so this
-    /// only runs the first time — not every time location updates.
-    func autoCenterIfNeeded() {
-        guard !hasCenteredOnUser, let coord = locationService.userLocation else { return }
+    /// Called once after the first GPS fix arrives.
+    /// The `hasCenteredOnUser` flag prevents this running repeatedly.
+    private func autoCenterIfNeeded() {
+        guard !hasCenteredOnUser,
+              let coord = locationService.userLocation else { return }
         hasCenteredOnUser = true
-        region = MKCoordinateRegion(
+        cameraPosition = .region(MKCoordinateRegion(
             center: coord,
             span: MKCoordinateSpan(latitudeDelta: 0.04, longitudeDelta: 0.04)
-        )
+        ))
     }
 
-    /// The user's current location (read by the View to show pulse).
+    /// The user's current GPS coordinate (used to show blue dot context).
     var userLocation: CLLocationCoordinate2D? {
         locationService.userLocation
     }
 
-    // MARK: - Parking Spots
+    // MARK: - Parking Spot Actions
 
     func selectSpot(_ spot: ParkingSpot) {
         selectedSpot = spot
     }
 
-    /// Load parking spots around the current map centre or user location.
+    // MARK: - Data Loading
+
+    /// Fetch parking spots near the user (or map centre if no GPS).
     func loadNearbySpots() async {
+        // SWIFT LESSON: `perform` is from BaseViewModel.
+        // It automatically sets isLoading = true before the block
+        // and isLoading = false after. Any thrown error is caught
+        // and stored in `self.error`. This removes boilerplate
+        // from every single async function.
         await perform {
-            let coord = self.locationService.userLocation ?? self.region.center
+            let coord = self.locationService.userLocation
+                ?? CLLocationCoordinate2D(latitude: 25.0478, longitude: 121.5170)
+
             self.spots = try await self.parkingService.fetchNearbySpots(
                 coordinate: coord,
                 radiusMeters: 5000
@@ -124,7 +141,7 @@ final class MapViewModel: BaseViewModel {
         }
     }
 
-    /// Search by text using MKLocalSearch (real Apple Maps data).
+    /// Search for parking using Apple Maps data (MKLocalSearch).
     func search() async {
         let trimmed = searchQuery.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else {
@@ -132,31 +149,30 @@ final class MapViewModel: BaseViewModel {
             return
         }
         await perform {
-            let coord = self.locationService.userLocation ?? self.region.center
+            let coord = self.locationService.userLocation
             self.spots = try await self.parkingService.searchSpots(
                 query: trimmed,
                 near: coord
             )
-            // If results came back, center the map on the first one.
+            // Fly the camera to the first result
             if let first = self.spots.first {
-                self.region = MKCoordinateRegion(
+                self.cameraPosition = .region(MKCoordinateRegion(
                     center: first.coordinate,
                     span: MKCoordinateSpan(latitudeDelta: 0.04, longitudeDelta: 0.04)
-                )
+                ))
             }
         }
     }
 
-    // MARK: - Custom Pins
+    // MARK: - Custom Pin Actions
 
-    /// Called when user long-presses on the map.
-    /// We store the tapped coordinate and show the "add pin" sheet.
+    /// Called when the user long-presses on the map.
     func handleLongPress(at coordinate: CLLocationCoordinate2D) {
         pendingPinCoordinate = coordinate
         isAddingPin = true
     }
 
-    /// Save a new custom pin with a title and note.
+    /// Save a new custom pin after the user fills in the form.
     func addPin(title: String, note: String) {
         guard let coord = pendingPinCoordinate else { return }
         let pin = CustomPin(coordinate: coord, title: title, note: note)
@@ -166,21 +182,20 @@ final class MapViewModel: BaseViewModel {
         pendingPinCoordinate = nil
     }
 
-    /// Open the edit sheet for an existing pin.
+    /// Open the edit form for an existing pin.
     func editPin(_ pin: CustomPin) {
         editingPin = pin
     }
 
-    /// Save edits to an existing pin.
-    func updatePin(_ pin: CustomPin) {
-        if let index = customPins.firstIndex(where: { $0.id == pin.id }) {
-            customPins[index] = pin
-            saveCustomPins()
-        }
+    /// Save changes to an existing pin.
+    func updatePin(_ updated: CustomPin) {
+        guard let index = customPins.firstIndex(where: { $0.id == updated.id }) else { return }
+        customPins[index] = updated
+        saveCustomPins()
         editingPin = nil
     }
 
-    /// Delete a custom pin.
+    /// Remove a custom pin permanently.
     func deletePin(_ pin: CustomPin) {
         customPins.removeAll { $0.id == pin.id }
         saveCustomPins()
@@ -189,17 +204,19 @@ final class MapViewModel: BaseViewModel {
 
     // MARK: - Persistence
 
-    // SWIFT LESSON: We encode the array as JSON and store it in
-    // UserDefaults so custom pins survive app restarts.
+    // SWIFT LESSON: We encode the [CustomPin] array as JSON bytes
+    // and store them in UserDefaults under a string key.
+    // UserDefaults is the right choice for small amounts of
+    // simple user data. For large or relational data, use Core Data
+    // or SwiftData instead.
 
     private func saveCustomPins() {
-        if let data = try? JSONEncoder().encode(customPins) {
-            UserDefaults.standard.set(data, forKey: pinsKey)
-        }
+        guard let data = try? JSONEncoder().encode(customPins) else { return }
+        UserDefaults.standard.set(data, forKey: pinsStorageKey)
     }
 
     private func loadCustomPins() {
-        guard let data = UserDefaults.standard.data(forKey: pinsKey),
+        guard let data = UserDefaults.standard.data(forKey: pinsStorageKey),
               let pins = try? JSONDecoder().decode([CustomPin].self, from: data)
         else { return }
         customPins = pins
