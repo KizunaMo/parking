@@ -38,20 +38,25 @@ final class LocationService: NSObject, Service {
 
     private let manager = CLLocationManager()
 
+    // MARK: - Init
+
+    // SWIFT LESSON: We set up the delegate in init (not just initialize())
+    // because MapViewModel creates LocationService directly without going
+    // through the ServiceLocator lifecycle. Setting delegate here ensures
+    // it is always assigned before any location method is called.
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
+    }
+
     // MARK: - Service Lifecycle
 
     nonisolated var serviceID: String { "LocationService" }
 
     func initialize() async throws {
-        // SWIFT LESSON: `nonisolated` delegate assignment means we
-        // assign the delegate without the actor hop. Because
-        // CLLocationManager is created on MainActor, this is safe.
-        manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-
-        // Request "when in use" permission — only tracks while
-        // the app is in the foreground. Requires Info.plist entry:
-        //   NSLocationWhenInUseUsageDescription
+        // Request "when in use" permission.
+        // Requires NSLocationWhenInUseUsageDescription in Info.plist.
         manager.requestWhenInUseAuthorization()
     }
 
@@ -69,8 +74,15 @@ final class LocationService: NSObject, Service {
         manager.stopUpdatingLocation()
     }
 
+    // SWIFT LESSON: requestLocation() requires the delegate to be set
+    // AND the app to already have location permission. It is fragile.
+    // Using startUpdating() is more reliable — it keeps trying until
+    // it gets a fix, and stops when you call stopUpdating().
     func requestOnce() {
-        manager.requestLocation()
+        // Use startUpdating instead of requestLocation() to avoid
+        // the "Delegate must respond to didUpdateLocations" crash
+        // that occurs when the manager is not fully initialised yet.
+        manager.startUpdatingLocation()
     }
 }
 

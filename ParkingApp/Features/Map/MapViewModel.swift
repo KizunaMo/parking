@@ -144,9 +144,13 @@ final class MapViewModel: BaseViewModel {
     /// 將地圖鏡頭移到使用者目前的 GPS 位置。
     /// 按下左側「定位」按鈕時呼叫。
     func centerOnUser() {
+        // Make sure location updates are running
+        locationService.startUpdating()
+
         guard let coord = locationService.userLocation else {
-            // 還沒拿到位置 — 請求一次
-            locationService.requestOnce()
+            // No fix yet — updates are now running, the map will
+            // center automatically when autoCenterOnUserIfNeeded()
+            // is called from the next location update.
             return
         }
         cameraPosition = .region(MKCoordinateRegion(
