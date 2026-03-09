@@ -132,7 +132,7 @@ final class ParkingService: ParkingServiceProtocol {
                     availableSpots: nil,     // nil → shows "Unknown" status
                     pricePerHour: 0,
                     currency: "TWD",
-                    openingHours: item.openingHours?.periods.isEmpty == false ? "See Maps" : "Unknown",
+                    openingHours: "Unknown",
                     hasEVCharging: false,
                     isAccessible: false,
                     isCovered: false,
