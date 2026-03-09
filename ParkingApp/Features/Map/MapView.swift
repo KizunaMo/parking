@@ -52,7 +52,7 @@ struct MapView: View {
 
                 // 搜尋結果清單（有結果時才顯示）
                 if viewModel.showSearchResults {
-                    SearchResultsList(viewModel: viewModel)
+                    MapSearchResultsList(viewModel: viewModel)
                         .padding(.horizontal, 16)
                         .padding(.top, 4)
                 }
@@ -320,11 +320,12 @@ struct MapSearchBar: View {
     }
 }
 
-// MARK: - SearchResultsList（搜尋結果清單）
+// MARK: - MapSearchResultsList（地圖搜尋結果清單）
 
 /// 搜尋完成後出現在搜尋列下方的結果清單。
 /// 點選任一結果，地圖立刻飛到那個位置。
-struct SearchResultsList: View {
+/// 命名為 MapSearchResultsList 以區別 SearchView 裡的 SearchResultsList。
+struct MapSearchResultsList: View {
 
     @Bindable var viewModel: MapViewModel
 
