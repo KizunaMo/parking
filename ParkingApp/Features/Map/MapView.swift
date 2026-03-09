@@ -179,10 +179,11 @@ struct ParkingMapLayer: View {
             // MapCompass            — appears when map is rotated.
             // MapScaleView          — distance scale in the corner.
             .mapControls {
-                MapUserLocationButton()  // ← "locate me" arrow icon
-                MapZoomStepper()         // ← +/- zoom buttons
-                MapCompass()
-                MapScaleView()
+                MapUserLocationButton() // ← "locate me" arrow icon (iOS)
+                MapCompass()            // ← appears when map is rotated
+                MapScaleView()          // ← distance scale indicator
+                // Note: MapZoomStepper is macOS-only.
+                // On iOS, use pinch gesture to zoom in/out.
             }
 
             // ── Long-press to drop a custom pin ─────────────
