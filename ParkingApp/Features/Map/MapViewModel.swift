@@ -14,7 +14,7 @@
 import AMOKit
 import CoreLocation
 import MapKit
-import Foundation
+import SwiftUI // needed for MapCameraPosition which bridges MapKit + SwiftUI
 
 // MARK: - MapViewModel
 
