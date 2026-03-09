@@ -182,7 +182,7 @@ struct NoResultsView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 48))
                 .foregroundStyle(.secondary)
-            Text("No results for "\(query)"")
+            Text("No results for \"\(query)\"")
                 .font(.headline)
             Text("Try a different name or address.")
                 .font(.subheadline)
