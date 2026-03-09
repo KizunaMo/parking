@@ -38,13 +38,13 @@ final class MapViewModel: BaseViewModel {
     // MARK: - 地圖狀態
 
     // .userLocation 讓地圖一開啟就跟隨 GPS，不再預設舊金山
-    var cameraPosition: MapCameraPosition = .userLocation(
-        followsHeading: false,
-        fallback: .region(MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: 25.0478, longitude: 121.5170),
-            span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
-        ))
-    )
+    // 預設顯示台北市中心
+    // 模擬器沒有真實 GPS，需在 Xcode → Features → Location → Custom Location
+    // 輸入你的座標（例如文山區：24.9986, 121.5698）才能測試定位功能
+    var cameraPosition: MapCameraPosition = .region(MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 25.0478, longitude: 121.5170),
+        span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
+    ))
 
     var selectedStyle: MapStyleOption = .standard
 
