@@ -14,7 +14,6 @@
 		6E1C9AC05CDF83AA59392A74 /* MapViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7D77739EF55E093D6DEC2D5 /* MapViewModel.swift */; };
 		7E3CCF78B77000865784B029 /* ParkingDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70D5BD48A5232199941E0CD9 /* ParkingDetailView.swift */; };
 		84684D332B1BBB77CE160F55 /* AddEditPinSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7469327C48EDBDB39C687ECA /* AddEditPinSheets.swift */; };
-		98FBCE72DB2BDBE62BCD23EF /* MapControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D6304DF988E89DF1D95534 /* MapControlsView.swift */; };
 		99988D208799A04C04F1E9C1 /* CustomPinView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 431150694434547DE8B1E628 /* CustomPinView.swift */; };
 		A320F147939E83B876D419AF /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08AB4844E49BF6C53B6C595 /* ContentView.swift */; };
 		A94966EE228021EF31F62157 /* SplashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB319A63BAEF940EA3F0F314 /* SplashView.swift */; };
@@ -42,7 +41,6 @@
 		7C0D9FD8CF8DA049B32231D8 /* AMOKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AMOKit; path = ../AMOKit; sourceTree = SOURCE_ROOT; };
 		8CA91DA84F81CF452BA0143A /* GenericRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenericRepository.swift; sourceTree = "<group>"; };
 		911D9206F5F9366D3434C416 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
-		A0D6304DF988E89DF1D95534 /* MapControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapControlsView.swift; sourceTree = "<group>"; };
 		BE89CD52772868720E242BCF /* ParkingAppApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParkingAppApp.swift; sourceTree = "<group>"; };
 		C171E532C8EA8852480D6D13 /* ParkingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParkingService.swift; sourceTree = "<group>"; };
 		E7D77739EF55E093D6DEC2D5 /* MapViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapViewModel.swift; sourceTree = "<group>"; };
@@ -177,7 +175,6 @@
 			children = (
 				7469327C48EDBDB39C687ECA /* AddEditPinSheets.swift */,
 				431150694434547DE8B1E628 /* CustomPinView.swift */,
-				A0D6304DF988E89DF1D95534 /* MapControlsView.swift */,
 				F4D2D965BDFBFF8553AF9D02 /* ParkingPin.swift */,
 			);
 			path = Components;
@@ -301,7 +298,6 @@
 				C1568FB92D1E76A35BC40BA0 /* FavoritesView.swift in Sources */,
 				F076B589255445C29FF12E9E /* GenericRepository.swift in Sources */,
 				C5762D8E96CBAA2056606922 /* LocationService.swift in Sources */,
-				98FBCE72DB2BDBE62BCD23EF /* MapControlsView.swift in Sources */,
 				5CE73C9A7F7D30672DFEE221 /* MapView.swift in Sources */,
 				6E1C9AC05CDF83AA59392A74 /* MapViewModel.swift in Sources */,
 				E8178B15F22DDEE9FBE72E74 /* ParkingAppApp.swift in Sources */,
