@@ -328,7 +328,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.parkingapp.ParkingApp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.boquanmo.ParkingApp;
 				PRODUCT_NAME = ParkingApp;
 				SDKROOT = iphoneos;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;
@@ -472,7 +472,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.parkingapp.ParkingApp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.boquanmo.ParkingApp;
 				PRODUCT_NAME = ParkingApp;
 				SDKROOT = iphoneos;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;
