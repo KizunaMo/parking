@@ -1,46 +1,53 @@
-import AMOKit
+// MapViewModel.swift
+// ─────────────────────────────────────────────────────────────
+// 搜尋架構說明：
+//
+//   MKLocalSearchCompleter  — 打字時即時顯示建議清單
+//     就像 Apple Maps 打「信義」會馬上跳出「信義區」「信義路」
+//     這個是「自動完成」，不是最終搜尋結果
+//
+//   MKLocalSearch           — 點了建議之後，查詢完整座標
+//     把 MKLocalSearchCompletion 轉成 MKMapItem，拿到 coordinate
+//     然後把地圖鏡頭飛過去
+//
+// 兩者合用才是完整的搜尋體驗。
+//
+// SWIFT 教學：為什麼不繼承 BaseViewModel？
+//   @Observable macro 在繼承鏈中有已知問題：
+//   父類的 _$observationRegistrar 不會自動追蹤子類屬性的變更。
+//   解法：直接宣告 @Observable，把需要的屬性複製過來，捨棄繼承。
+// ─────────────────────────────────────────────────────────────
+
 import CoreLocation
 import MapKit
 import SwiftUI
 
-// MARK: - 地圖樣式選項
+// MARK: - 地圖樣式
 
 enum MapStyleOption: String, CaseIterable, Identifiable {
-    case standard  = "平面"
-    case hybrid    = "衛星+道路"
-    case realistic = "3D 地形"
+    case standard   = "平面"
+    case hybrid     = "衛星"
+    case realistic  = "3D衛星"  // 純衛星 + 3D 地形
 
     var id: String { rawValue }
 
     var mapStyle: MapStyle {
         switch self {
-        case .standard:  return .standard
-        case .hybrid:    return .hybrid
-        case .realistic: return .imagery(elevation: .realistic)
+        case .standard:   return .standard
+        case .hybrid:     return .hybrid
+        case .realistic:  return .imagery(elevation: .realistic)
         }
     }
-}
-
-// MARK: - 搜尋結果
-
-struct MapSearchResult: Identifiable {
-    let id = UUID()
-    let name: String
-    let address: String
-    let coordinate: CLLocationCoordinate2D
 }
 
 // MARK: - MapViewModel
 
 @MainActor
-final class MapViewModel: BaseViewModel {
+@Observable
+final class MapViewModel {
 
     // MARK: - 地圖狀態
 
-    // .userLocation 讓地圖一開啟就跟隨 GPS，不再預設舊金山
-    // 預設顯示台北市中心
-    // 模擬器沒有真實 GPS，需在 Xcode → Features → Location → Custom Location
-    // 輸入你的座標（例如文山區：24.9986, 121.5698）才能測試定位功能
     var cameraPosition: MapCameraPosition = .region(MKCoordinateRegion(
         center: CLLocationCoordinate2D(latitude: 25.0478, longitude: 121.5170),
         span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
@@ -48,12 +55,18 @@ final class MapViewModel: BaseViewModel {
 
     var selectedStyle: MapStyleOption = .standard
 
-    // MARK: - 搜尋
+    // MARK: - 搜尋狀態
 
     var searchQuery = ""
-    var searchResults: [MapSearchResult] = []
+
+    // MKLocalSearchCompleter 回傳的建議清單（打字時即時更新）
+    var suggestions: [MKLocalSearchCompletion] = []
+
+    // 是否顯示建議清單
+    var showSuggestions = false
+
+    // 搜尋中的 loading 狀態
     var isSearching = false
-    var showSearchResults = false
 
     // MARK: - 自訂圖釘
 
@@ -62,114 +75,132 @@ final class MapViewModel: BaseViewModel {
     var pendingPinCoordinate: CLLocationCoordinate2D?
     var isAddingPin = false
 
-    // MARK: - 依賴
+    // MARK: - BaseViewModel 的功能（複製過來，不繼承）
 
+    var isLoading = false
+    var error: Error?
+
+    // MARK: - 私有
+
+    private let completer = MKLocalSearchCompleter()
+    private var completerDelegate: CompleterDelegate?
     private let locationService: LocationService
     private let pinsKey = "custom_pins_v1"
 
+    // MARK: - Init
+
     init(locationService: LocationService = LocationService()) {
         self.locationService = locationService
-        super.init()
         loadCustomPins()
+        setupCompleter()
+    }
+
+    // MARK: - 設定自動完成
+
+    private func setupCompleter() {
+        completerDelegate = CompleterDelegate { [weak self] completions in
+            guard let self else { return }
+            print("📋 [Completer] 收到 \(completions.count) 個建議: \(completions.prefix(3).map(\.title))")
+            self.suggestions = completions
+            self.showSuggestions = !completions.isEmpty && !self.searchQuery.isEmpty
+            print("👁️ [Completer] showSuggestions = \(self.showSuggestions)")
+        }
+        completer.delegate = completerDelegate
+        completer.resultTypes = [.pointOfInterest, .address]
     }
 
     // MARK: - 啟動
 
     func onAppear() async {
-        // 確保定位更新已啟動（權限在 LocationService.init 就已請求）
         locationService.startUpdating()
 
-        // 等最多 3 秒讓 GPS 拿到第一個定位
-        // 拿到後 .userLocation fallback 就會自動更新
+        // 等 GPS，最多等 3 秒
         for _ in 0..<6 {
             try? await Task.sleep(for: .milliseconds(500))
             if locationService.userLocation != nil { break }
         }
+
+        if let coord = locationService.userLocation {
+            completer.region = MKCoordinateRegion(
+                center: coord,
+                span: MKCoordinateSpan(latitudeDelta: 1.0, longitudeDelta: 1.0)
+            )
+            cameraPosition = .region(MKCoordinateRegion(
+                center: coord,
+                span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
+            ))
+        }
+    }
+
+    // MARK: - 打字時更新建議
+
+    func onSearchQueryChanged() {
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespaces)
+        print("🔍 [Search] 輸入: \"\(trimmed)\"")
+
+        if trimmed.isEmpty {
+            suggestions = []
+            showSuggestions = false
+            completer.cancel()
+            return
+        }
+
+        completer.queryFragment = trimmed
+    }
+
+    // MARK: - 點選建議後執行完整搜尋
+
+    func selectSuggestion(_ completion: MKLocalSearchCompletion) async {
+        print("✅ [Search] 點選: \"\(completion.title) \(completion.subtitle)\"")
+        searchQuery = completion.title
+        showSuggestions = false
+        suggestions = []
+        isSearching = true
+        defer { isSearching = false }
+
+        let request = MKLocalSearch.Request(completion: completion)
+        do {
+            let response = try await MKLocalSearch(request: request).start()
+            guard let item = response.mapItems.first else { return }
+            let coord = item.placemark.coordinate
+            print("📍 [Search] 飛到 \(coord.latitude), \(coord.longitude)")
+            cameraPosition = .region(MKCoordinateRegion(
+                center: coord,
+                span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+            ))
+        } catch {
+            print("搜尋失敗: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - 清除搜尋
+
+    func dismissSearch() {
+        searchQuery = ""
+        suggestions = []
+        showSuggestions = false
+        completer.cancel()
+    }
+
+    // MARK: - 定位
+
+    func centerOnUserLocation() {
+        guard let coord = locationService.userLocation else {
+            print("📍 [Location] 尚無 GPS 座標")
+            return
+        }
+        print("📍 [Location] 飛到 \(coord.latitude), \(coord.longitude)")
+        cameraPosition = .region(MKCoordinateRegion(
+            center: coord,
+            span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+        ))
     }
 
     // MARK: - 地圖樣式
 
     func setStyle(_ style: MapStyleOption) {
+        print("🗺️ [Style] selectedStyle = \(style.rawValue)")
         selectedStyle = style
-    }
-
-    // MARK: - 搜尋地址（MKLocalSearch）
-
-    func searchAddress() async {
-        let trimmed = searchQuery.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else {
-            searchResults = []
-            showSearchResults = false
-            return
-        }
-
-        isSearching = true
-        defer { isSearching = false }
-
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = trimmed
-
-        // 用目前 GPS 位置來偏向搜尋結果
-        if let coord = locationService.userLocation {
-            request.region = MKCoordinateRegion(
-                center: coord,
-                span: MKCoordinateSpan(latitudeDelta: 1.0, longitudeDelta: 1.0)
-            )
-        }
-
-        do {
-            let response = try await MKLocalSearch(request: request).start()
-            searchResults = response.mapItems.compactMap { item -> MapSearchResult? in
-                guard let name = item.name else { return nil }
-                let coord = item.placemark.coordinate
-                guard coord.latitude != 0 else { return nil }
-                return MapSearchResult(
-                    name: name,
-                    address: item.placemark.title ?? "",
-                    coordinate: coord
-                )
-            }
-            showSearchResults = !searchResults.isEmpty
-            if searchResults.isEmpty {
-                // 搜尋到結果但全部被過濾掉，或真的沒有結果
-                // 加一個「找不到」的佔位結果讓使用者知道
-                searchResults = [MapSearchResult(
-                    name: "找不到「\(trimmed)」的結果",
-                    address: "請嘗試其他關鍵字",
-                    coordinate: CLLocationCoordinate2D()
-                )]
-                showSearchResults = true
-            }
-        } catch {
-            print("MKLocalSearch error: \(error)")
-            searchResults = [MapSearchResult(
-                name: "搜尋失敗",
-                address: error.localizedDescription,
-                coordinate: CLLocationCoordinate2D()
-            )]
-            showSearchResults = true
-        }
-    }
-
-    func selectResult(_ result: MapSearchResult) {
-        // 忽略佔位的「找不到」結果（座標是 0,0）
-        guard result.coordinate.latitude != 0 else {
-            dismissSearch()
-            return
-        }
-        cameraPosition = .region(MKCoordinateRegion(
-            center: result.coordinate,
-            span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
-        ))
-        searchQuery = result.name
-        showSearchResults = false
-        searchResults = []
-    }
-
-    func dismissSearch() {
-        searchQuery = ""
-        searchResults = []
-        showSearchResults = false
     }
 
     // MARK: - 自訂圖釘
@@ -214,5 +245,32 @@ final class MapViewModel: BaseViewModel {
               let pins = try? JSONDecoder().decode([CustomPin].self, from: data)
         else { return }
         customPins = pins
+    }
+}
+
+// MARK: - CompleterDelegate
+// SWIFT 教學：為什麼要獨立的 delegate 物件？
+//
+// MKLocalSearchCompleterDelegate 是 NSObject-based 的 ObjC protocol。
+// @MainActor class 不能直接繼承 NSObject 並同時當 delegate，
+// 因為 Swift 6 strict concurrency 會有衝突。
+//
+// 解法：建一個獨立的 NSObject subclass 當 delegate，
+// 用 closure 把結果傳回 ViewModel。
+
+final class CompleterDelegate: NSObject, MKLocalSearchCompleterDelegate {
+
+    private let onUpdate: ([MKLocalSearchCompletion]) -> Void
+
+    init(onUpdate: @escaping ([MKLocalSearchCompletion]) -> Void) {
+        self.onUpdate = onUpdate
+    }
+
+    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        onUpdate(completer.results)
+    }
+
+    func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+        onUpdate([])
     }
 }

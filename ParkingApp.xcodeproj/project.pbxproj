@@ -46,7 +46,7 @@
 		E7D77739EF55E093D6DEC2D5 /* MapViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapViewModel.swift; sourceTree = "<group>"; };
 		EB319A63BAEF940EA3F0F314 /* SplashView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplashView.swift; sourceTree = "<group>"; };
 		F08AB4844E49BF6C53B6C595 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		F0B747BB99484AD4DA4AD8EB /* ParkingApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ParkingApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F0B747BB99484AD4DA4AD8EB /* ParkingApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ParkingApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F4D2D965BDFBFF8553AF9D02 /* ParkingPin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParkingPin.swift; sourceTree = "<group>"; };
 		F66093B6AF55B9F561957BFC /* LocationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationService.swift; sourceTree = "<group>"; };
 		FDB7F3454515A1E7C971EE52 /* Color+Extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Color+Extensions.swift"; sourceTree = "<group>"; };
@@ -259,7 +259,6 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					A27EE683C92FD38DB2664DE2 = {
-						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -320,7 +319,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 24DD88SUWL;
 				ENABLE_STRICT_CONCURRENCY = complete;
 				INFOPLIST_FILE = ParkingApp/App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -328,7 +327,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.boquanmo.ParkingApp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.boquanmo.ParkingApp2026;
 				PRODUCT_NAME = ParkingApp;
 				SDKROOT = iphoneos;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;
@@ -464,7 +463,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 24DD88SUWL;
 				ENABLE_STRICT_CONCURRENCY = complete;
 				INFOPLIST_FILE = ParkingApp/App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -472,7 +471,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.boquanmo.ParkingApp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.boquanmo.ParkingApp2026;
 				PRODUCT_NAME = ParkingApp;
 				SDKROOT = iphoneos;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;
